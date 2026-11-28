@@ -32,7 +32,8 @@ Usage:
   hardvoxel down [project] [--server <name>] [--json]
   hardvoxel rollback <deployment-id> [--project <name>] [--server <name>] [--json]
   hardvoxel server list
-  hardvoxel admin token create --name <name> [--scopes deploy,read]
+  hardvoxel admin token create --name <name> [--scopes deploy,read] [--no-expiry]
+  hardvoxel admin token rotate <id> [--no-expiry]
   hardvoxel admin token list
   hardvoxel admin token revoke <id>
   hardvoxel admin audit [--limit 100]
@@ -81,6 +82,23 @@ function parseLimit(value) {
   return limit;
 }
 
+function tokenStatus(token) {
+  if (token.revoked_at) return "revoked";
+  if (!token.expires_at) return "never";
+  const remaining = Date.parse(token.expires_at) - Date.now();
+  if (remaining <= 0) return "expired";
+  const days = Math.ceil(remaining / 86_400_000);
+  return days <= 14 ? `expires in ${days}d` : "active";
+}
+
+function printToken(result, verb) {
+  console.log(`Token ${verb}: ${result.token}`);
+  console.log(`Name:   ${result.name}`);
+  console.log(`Scopes: ${result.scopes.join(", ")}`);
+  console.log(`Expires: ${result.expires_at ?? "never"}`);
+  console.log("Store it now; it is shown once.");
+}
+
 export function parseArgs(argv) {
   const flags = {
     config: "hardvoxel.json",
@@ -93,6 +111,7 @@ export function parseArgs(argv) {
     name: null,
     scopes: "deploy,read",
     expiresInDays: 90,
+    noExpiry: false,
     limit: 100,
     tokenStdin: false,
     adminSocket: DEFAULT_ADMIN_SOCKET,
@@ -124,6 +143,7 @@ export function parseArgs(argv) {
     else if (arg.startsWith("--scopes=")) flags.scopes = arg.slice("--scopes=".length);
     else if (arg === "--expires-in-days") flags.expiresInDays = parseExpiry(needValue(argv, ++index, arg));
     else if (arg.startsWith("--expires-in-days=")) flags.expiresInDays = parseExpiry(arg.slice("--expires-in-days=".length));
+    else if (arg === "--no-expiry") flags.noExpiry = true;
     else if (arg === "--limit") flags.limit = parseLimit(needValue(argv, ++index, arg));
     else if (arg.startsWith("--limit=")) flags.limit = parseLimit(arg.slice("--limit=".length));
     else if (arg === "--token-stdin") flags.tokenStdin = true;
@@ -132,6 +152,8 @@ export function parseArgs(argv) {
     else if (arg.startsWith("-")) throw new Error(`unknown option "${arg}". Run "hardvoxel help".`);
     else positional.push(arg);
   }
+
+  if (flags.noExpiry) flags.expiresInDays = null;
 
   return { flags, positional };
 }
@@ -469,8 +491,8 @@ async function admin(args, flags) {
     return;
   }
 
-  if (section !== "token" || !["create", "list", "revoke"].includes(action)) {
-    throw new Error("usage: hardvoxel admin token create|list|revoke|audit");
+  if (section !== "token" || !["create", "list", "revoke", "rotate"].includes(action)) {
+    throw new Error("usage: hardvoxel admin token create|rotate|list|revoke|audit");
   }
 
   if (ssh && !hasLocalSocket) {
@@ -479,6 +501,14 @@ async function admin(args, flags) {
       if (!flags.name) throw new Error("--name is required");
       remote.push("--name", flags.name);
       remote.push("--scopes", flags.scopes);
+      remote.push(
+        "--expires-in-days",
+        flags.expiresInDays === null ? "none" : String(flags.expiresInDays),
+      );
+    }
+    if (action === "rotate") {
+      if (!rest[0]) throw new Error("usage: hardvoxel admin token rotate <id>");
+      remote.push(rest[0]);
       remote.push(
         "--expires-in-days",
         flags.expiresInDays === null ? "none" : String(flags.expiresInDays),
@@ -519,11 +549,25 @@ async function admin(args, flags) {
       return;
     }
 
-    console.log(`Token created: ${result.token}`);
-    console.log(`Name:   ${result.name}`);
-    console.log(`Scopes: ${result.scopes.join(", ")}`);
-    console.log(`Expires: ${result.expires_at ?? "never"}`);
-    console.log("Store it now; it is shown once.");
+    printToken(result, "created");
+    return;
+  }
+
+  if (action === "rotate") {
+    if (!rest[0]) throw new Error("usage: hardvoxel admin token rotate <id>");
+    const result = await adminRequest(
+      flags.adminSocket,
+      "POST",
+      `/v1/admin/tokens/${encodeURIComponent(rest[0])}/rotate`,
+      { expires_in_days: flags.expiresInDays },
+    );
+
+    if (flags.json) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+
+    printToken(result, "rotated");
     return;
   }
 
@@ -534,10 +578,20 @@ async function admin(args, flags) {
       return;
     }
 
-    console.log("ID                NAME                 SCOPES          LAST USED");
+    console.log(
+      "ID                NAME                 SCOPES          EXPIRES     STATUS         LAST USED",
+    );
     for (const token of result.tokens) {
+      const expires = token.expires_at ? token.expires_at.slice(0, 10) : "never";
       console.log(
-        `${token.id}  ${token.name.padEnd(20)} ${token.scopes.join(",").padEnd(15)} ${token.last_used_at ?? "-"}`,
+        `${token.id}  ${token.name.padEnd(20)} ${token.scopes.join(",").padEnd(15)} ${expires.padEnd(11)} ${tokenStatus(token).padEnd(14)} ${token.last_used_at ?? "-"}`,
+      );
+    }
+
+    const expiring = result.tokens.filter((token) => tokenStatus(token).startsWith("expires"));
+    if (expiring.length > 0) {
+      console.log(
+        `\nwarning: ${expiring.map((token) => `${token.name} (${tokenStatus(token)})`).join(", ")}. Run "hardvoxel admin token rotate <id>".`,
       );
     }
     return;

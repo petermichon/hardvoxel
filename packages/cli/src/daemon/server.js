@@ -34,10 +34,19 @@ function listen(server, target, host) {
   });
 }
 
-function closeServer(server) {
+function closeServer(server, { graceMs = 5_000 } = {}) {
   return new Promise((resolve, reject) => {
     if (!server.listening) return resolve();
-    server.close((error) => (error ? reject(error) : resolve()));
+
+    const timer = setTimeout(() => server.closeAllConnections?.(), graceMs);
+    timer.unref?.();
+
+    server.close((error) => {
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve();
+    });
+    server.closeIdleConnections?.();
   });
 }
 
@@ -133,6 +142,13 @@ export async function createDaemon(options = {}) {
     }
 
     await Promise.all([closeServer(apiServer), closeServer(adminServer)]);
+
+    if (typeof deployer.drain === "function") {
+      const drained = await deployer.drain({ timeoutMs: 20_000 });
+      if (!drained) {
+        console.warn("hardvoxel-daemon: deployments still running at shutdown");
+      }
+    }
 
     try {
       unlinkSync(adminSocket);

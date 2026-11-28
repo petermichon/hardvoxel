@@ -21,7 +21,7 @@ local daemon and an embedded Caddy ingress.
 - [ ] Daemon behind Caddy with an HTTPS API, a local admin socket, and SQLite state.
 - [x] Bearer-token creation, hashing, `deploy`/`read` scopes, expiry, revocation, and auth.
 - [x] Rate limiting and audit log.
-- [ ] Token rotation and expiry warnings.
+- [x] Token rotation and expiry warnings.
 - [x] Token management over the local admin socket.
 - [x] Caddy ingress adapter for app routes.
 - [x] Caddy supervisor, bootstrap config, Unix-socket admin, and static control-plane route.

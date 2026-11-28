@@ -32,7 +32,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function fakeRuntime({ containers = [], ip = "10.0.0.2" } = {}) {
+function fakeRuntime({ containers = [], ip = "10.0.0.2", containersByProject = null } = {}) {
   const events = [];
 
   return {
@@ -80,7 +80,7 @@ function fakeRuntime({ containers = [], ip = "10.0.0.2" } = {}) {
     },
     async listContainers(project) {
       events.push(["listContainers", project]);
-      return containers;
+      return containersByProject ? (containersByProject[project] ?? []) : containers;
     },
   };
 }
@@ -137,6 +137,7 @@ describe("deployer", () => {
       "create",
       "start",
       "inspect",
+      "listContainers",
       "stop",
       "remove",
     ]);
@@ -147,6 +148,110 @@ describe("deployer", () => {
     expect(create.labels["hardvoxel.service"]).toBe("web");
     expect(create.aliases).toEqual(["hv-my-app-web"]);
     expect(create.ports).toContain("127.0.0.1::80");
+  });
+
+  test("keeps routes for other projects when deploying", async () => {
+    const otherSpec = {
+      version: 1,
+      project: "other-app",
+      services: {
+        web: { image: "nginx:1.27-alpine", domain: "other.example.com", port: 80 },
+      },
+    };
+    const otherDeployment = state.applyProject("other-app", otherSpec);
+    state.updateDeployment(otherDeployment.id, "succeeded");
+
+    const otherContainer = {
+      Id: "other-id",
+      Name: "/hv-other-app-web-old",
+      Created: "2026-01-01T00:00:00.000Z",
+      State: { Running: true },
+      Config: {
+        Labels: {
+          "hardvoxel.service": "web",
+          "hardvoxel.deployment": otherDeployment.id,
+        },
+      },
+      NetworkSettings: {
+        Ports: { "80/tcp": [{ HostIp: "127.0.0.1", HostPort: "19090" }] },
+      },
+    };
+
+    const runtime = fakeRuntime({ containersByProject: { "other-app": [otherContainer] } });
+    const ingress = fakeIngress();
+    const deployer = makeDeployer(runtime, ingress);
+
+    const { id } = state.applyProject("my-app", spec);
+    await deployer.deploy("my-app", spec, id);
+
+    expect(ingress.events).toEqual([
+      [
+        "routes",
+        [
+          { host: "app.example.com", upstream: "127.0.0.1:18080" },
+          { host: "other.example.com", upstream: "127.0.0.1:19090" },
+        ],
+      ],
+    ]);
+  });
+
+  test("does not route to a container from an unfinished deployment", async () => {
+    const otherSpec = {
+      version: 1,
+      project: "other-app",
+      services: {
+        web: { image: "nginx:1.27-alpine", domain: "other.example.com", port: 80 },
+      },
+    };
+    const otherDeployment = state.applyProject("other-app", otherSpec);
+
+    const otherContainer = {
+      Id: "other-id",
+      Name: "/hv-other-app-web-new",
+      Created: "2026-01-01T00:00:00.000Z",
+      State: { Running: true },
+      Config: {
+        Labels: {
+          "hardvoxel.service": "web",
+          "hardvoxel.deployment": otherDeployment.id,
+        },
+      },
+      NetworkSettings: {
+        Ports: { "80/tcp": [{ HostIp: "127.0.0.1", HostPort: "19090" }] },
+      },
+    };
+
+    const runtime = fakeRuntime({ containersByProject: { "other-app": [otherContainer] } });
+    const ingress = fakeIngress();
+    const deployer = makeDeployer(runtime, ingress);
+
+    const { id } = state.applyProject("my-app", spec);
+    await deployer.deploy("my-app", spec, id);
+
+    expect(ingress.events).toEqual([
+      ["routes", [{ host: "app.example.com", upstream: "127.0.0.1:18080" }]],
+    ]);
+  });
+
+  test("drain waits for an in-flight deployment", async () => {
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+
+    const runtime = fakeRuntime();
+    const deployer = makeDeployer(runtime, null, async () => {
+      await gate;
+    });
+
+    const { id } = state.applyProject("my-app", spec);
+    const deployment = deployer.deploy("my-app", spec, id);
+    const drained = deployer.drain({ timeoutMs: 1_000 });
+
+    release();
+    await deployment;
+
+    expect(await drained).toBe(true);
   });
 
   test("removes the new container and keeps the old one when health fails", async () => {

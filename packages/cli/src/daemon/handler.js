@@ -193,6 +193,60 @@ async function handleAdmin(req, res, parts, state, secretStore) {
     });
   }
 
+  if (
+    req.method === "POST" &&
+    parts.length === 5 &&
+    parts[0] === "v1" &&
+    parts[1] === "admin" &&
+    parts[2] === "tokens" &&
+    parts[4] === "rotate"
+  ) {
+    const id = decodePart(parts[3]);
+    if (!/^[a-f0-9]{16}$/.test(id)) throw new HttpError(400, "invalid token id");
+
+    const existing = state.findToken(id);
+    if (!existing) throw new HttpError(404, "token not found");
+    if (existing.revoked_at) throw new HttpError(400, "token is already revoked");
+
+    const body = await readJson(req);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new HttpError(400, "request body must be a JSON object");
+    }
+
+    const expiresInDays = body.expires_in_days === undefined ? 90 : body.expires_in_days;
+    if (
+      expiresInDays !== null &&
+      (!Number.isInteger(expiresInDays) || expiresInDays < 1)
+    ) {
+      throw new HttpError(400, "expires_in_days must be a positive integer or null");
+    }
+
+    let scopes;
+    try {
+      scopes = JSON.parse(existing.scopes);
+    } catch {
+      throw new HttpError(500, "stored token scopes are invalid");
+    }
+
+    const record = createTokenRecord({ name: existing.name, scopes, expiresInDays });
+    state.createToken(record);
+    state.revokeToken(id);
+    audit(state, {
+      actor: "local-admin",
+      action: "token.rotate",
+      target: existing.name,
+      detail: `${record.id} <- ${id}`,
+    });
+
+    return sendJson(res, 201, {
+      id: record.id,
+      token: record.token,
+      name: record.name,
+      scopes: record.scopes,
+      expires_at: record.expiresAt,
+    });
+  }
+
   if (req.method === "GET" && parts.join("/") === "v1/admin/tokens") {
     return sendJson(res, 200, { tokens: state.listTokens() });
   }

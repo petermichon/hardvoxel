@@ -196,6 +196,16 @@ export function createDeployer(options) {
   }
 
   const queues = new Map();
+  let routeLock = Promise.resolve();
+
+  function withRouteLock(task) {
+    const run = routeLock.catch(() => {}).then(task);
+    routeLock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
 
   function enqueue(project, task) {
     const previous = queues.get(project) ?? Promise.resolve();
@@ -302,7 +312,7 @@ export function createDeployer(options) {
         state.setDeploymentDigests(deploymentId, digests);
 
         if (ingress) {
-          const routes = [];
+          const overrides = new Map();
           for (const item of prepared) {
             const service = spec.services[item.serviceName];
             if (!service.domain) continue;
@@ -310,9 +320,13 @@ export function createDeployer(options) {
             const info = await runtime.inspect(item.id);
             const hostPort = publishedPort(info, service.port);
             if (!hostPort) throw new DeployError(`no loopback port found for ${item.name}`);
-            routes.push({ host: service.domain, upstream: `127.0.0.1:${hostPort}` });
+            overrides.set(`${project}/${item.serviceName}`, `127.0.0.1:${hostPort}`);
           }
-          await ingress.setRoutes(routes);
+
+          await withRouteLock(async () => {
+            const routes = await collectRoutes(overrides);
+            await ingress.setRoutes(routes);
+          });
         }
 
         for (const old of existing) {
@@ -370,16 +384,32 @@ export function createDeployer(options) {
     });
   }
 
-  async function reconcileRoutes() {
-    if (!ingress) return;
+  function containerIsRoutable(container) {
+    const deploymentId = container.Config?.Labels?.["hardvoxel.deployment"];
+    if (!deploymentId) return true;
 
+    const deployment = state.getDeployment(deploymentId);
+    return !deployment || deployment.status === "succeeded";
+  }
+
+  async function collectRoutes(overrides = new Map()) {
     const routes = [];
+
     for (const record of state.listProjects()) {
-      const containers = await runtime.listContainers(record.project);
+      const containers = (await runtime.listContainers(record.project)).filter(
+        containerIsRoutable,
+      );
       const byService = newestByService(containers);
 
       for (const [serviceName, service] of Object.entries(record.spec.services)) {
         if (!service.domain) continue;
+
+        const override = overrides.get(`${record.project}/${serviceName}`);
+        if (override) {
+          routes.push({ host: service.domain, upstream: override });
+          continue;
+        }
+
         const container = byService.get(serviceName);
         if (!container) continue;
 
@@ -388,7 +418,15 @@ export function createDeployer(options) {
       }
     }
 
-    await ingress.setRoutes(routes);
+    return routes;
+  }
+
+  async function reconcileRoutes() {
+    if (!ingress) return;
+
+    await withRouteLock(async () => {
+      await ingress.setRoutes(await collectRoutes());
+    });
   }
 
   async function reconcile() {
@@ -441,5 +479,13 @@ export function createDeployer(options) {
     });
   }
 
-  return { deploy, reconcile, stop, down };
+  async function drain({ timeoutMs = 20_000 } = {}) {
+    if (queues.size === 0) return true;
+
+    const pending = Promise.allSettled([...queues.values()]).then(() => true);
+    const timeout = delay(timeoutMs).then(() => false);
+    return Promise.race([pending, timeout]);
+  }
+
+  return { deploy, reconcile, stop, down, drain };
 }

@@ -30,9 +30,11 @@
 - [ ] Fresh-server installer verification with real DNS and TLS.
 - [ ] Verify the route after activation.
 - [ ] Verify TLS issuance for the control plane and app hosts on a real domain.
-- [ ] Port-conflict detection for 80/443 before any change.
+- [x] Port-conflict detection for 80/443/8787 before install.
 - [x] Published ports default to `127.0.0.1`; an explicit host address is kept.
-- [ ] Token rotation and expiry warnings.
+- [x] Token rotation (`admin token rotate`) and expiry warnings.
+- [x] Graceful shutdown drains in-flight deployments before closing state.
+- [x] Global Caddy route assembly keeps other projects online during a deploy.
 - [ ] Admin volume deletion.
 - [ ] Installer warns if full-disk encryption is not detected.
 - [ ] Remote `hardvoxel admin` over SSH verification.

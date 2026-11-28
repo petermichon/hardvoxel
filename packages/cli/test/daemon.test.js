@@ -277,6 +277,34 @@ describe("daemon skeleton", () => {
     expect(after.status).toBe(401);
   });
 
+  test("rotates a token and revokes the previous value", async () => {
+    const token = await createToken();
+    const listed = await unixRequest(daemon.adminSocket, "GET", "/v1/admin/tokens");
+    const id = listed.body.tokens[0].id;
+
+    const rotated = await unixRequest(
+      daemon.adminSocket,
+      "POST",
+      `/v1/admin/tokens/${id}/rotate`,
+      { expires_in_days: 30 },
+    );
+    expect(rotated.status).toBe(201);
+    expect(rotated.body.name).toBe("test");
+    expect(rotated.body.scopes).toEqual(["deploy", "read"]);
+    expect(rotated.body.token).not.toBe(token);
+
+    const old = await apiRequest(daemon.apiPort(), "GET", "/v1/projects", { token });
+    expect(old.status).toBe(401);
+
+    const next = await apiRequest(daemon.apiPort(), "GET", "/v1/projects", {
+      token: rotated.body.token,
+    });
+    expect(next.status).toBe(200);
+
+    const audit = await unixRequest(daemon.adminSocket, "GET", "/v1/admin/audit");
+    expect(audit.body.events.some((event) => event.action === "token.rotate")).toBe(true);
+  });
+
   test("stops a project", async () => {
     const token = await createToken();
     await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {

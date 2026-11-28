@@ -190,6 +190,12 @@ describe("CLI arguments", () => {
     expect(flags.scopes).toBe("deploy,read");
     expect(flags.expiresInDays).toBe(null);
   });
+
+  test("parses --no-expiry", () => {
+    const { flags } = parseArgs(["admin", "token", "create", "--name", "ci", "--no-expiry"]);
+    expect(flags.expiresInDays).toBe(null);
+    expect(flags.noExpiry).toBe(true);
+  });
 });
 
 describe("CLI up and status", () => {
