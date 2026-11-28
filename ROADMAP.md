@@ -48,6 +48,7 @@ a local daemon and an embedded Caddy ingress.
 - [x] Crash recovery for interrupted deployments.
 - [x] Installer script: pinned Node/Caddy, systemd units, Caddy bootstrap, and service checks.
 - [x] In-place upgrades: versioned releases, state backup, daemon-only restart, and rollback.
+- [x] Installer verified in a privileged systemd container, including rollback.
 - [ ] Fresh-server installer verification with real DNS and TLS.
 - [ ] Migration from the alpha `hardvoxel.json` workflow.
 - [x] Docs and site content for the v1 preview.

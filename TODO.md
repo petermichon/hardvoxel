@@ -27,6 +27,9 @@
 
 ## v1 platform
 
+- [x] Installer verification in a privileged systemd container: fresh install, token creation,
+      successful upgrade with Caddy kept running, failed-upgrade rollback with state restore, and
+      uninstall/purge.
 - [ ] Fresh-server installer verification with real DNS and TLS.
 - [ ] Verify the route after activation.
 - [ ] Verify TLS issuance for the control plane and app hosts on a real domain.
