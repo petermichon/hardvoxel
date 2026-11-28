@@ -17,6 +17,7 @@ ADMIN_GROUP="hardvoxel"
 
 CONTROL_HOST=""
 RUNTIME=""
+CADDY_PROFILE="${HARDVOXEL_CADDY_PROFILE:-production}"
 UNINSTALL=0
 PURGE=0
 ASSUME_YES=0
@@ -44,6 +45,8 @@ Usage:
 Options:
   --control-host <host>   Control-plane DNS name (required for a fresh install)
   --runtime <name>        docker or podman (default: auto-detect)
+  --caddy-profile <name>  Caddy bootstrap profile: production, pebble, internal
+                          (default: production)
   --upgrade               Upgrade an existing install without reinstalling
   --upgrade-binaries      With --upgrade, also update Caddy
   --uninstall             Stop and remove Hardvoxel services and binaries
@@ -57,6 +60,7 @@ Environment:
                           For production, pin a tag such as v1.0.0.
   HARDVOXEL_BIN_DIR       Directory containing hardvoxel and hardvoxel-daemon
                           binaries. Skips the release download; useful in CI.
+  HARDVOXEL_CADDY_PROFILE Caddy bootstrap profile (default: production)
   HARDVOXEL_RELEASE_URL   Release download base URL
                           (default: GitHub releases)
   HARDVOXEL_SHA256        Optional SHA-256 of the release archive.
@@ -97,6 +101,15 @@ parse_args() {
       --runtime=*)
         RUNTIME="${1#*=}"
         RUNTIME_EXPLICIT=1
+        shift
+        ;;
+      --caddy-profile)
+        [[ $# -ge 2 ]] || die "--caddy-profile needs a value"
+        CADDY_PROFILE="$2"
+        shift 2
+        ;;
+      --caddy-profile=*)
+        CADDY_PROFILE="${1#*=}"
         shift
         ;;
       --upgrade)
@@ -147,6 +160,9 @@ parse_args() {
   fi
   if [[ -n "$RUNTIME" && "$RUNTIME" != "docker" && "$RUNTIME" != "podman" ]]; then
     die "--runtime must be docker or podman"
+  fi
+  if [[ ! "$CADDY_PROFILE" =~ ^[a-z0-9-]+$ ]]; then
+    die "--caddy-profile must be a lowercase profile name"
   fi
 }
 
@@ -484,12 +500,15 @@ render_caddy() {
     return
   fi
 
-  log "Writing Caddy bootstrap config"
+  log "Writing Caddy bootstrap config (${CADDY_PROFILE})"
   if [[ -f "${CONFIG_DIR}/caddy.json" ]]; then
     cp -a "${CONFIG_DIR}/caddy.json" "${CONFIG_DIR}/caddy.json.bak.$(date +%s)"
   fi
 
-  install -m 0644 "$(deploy_assets)/caddy/caddy.example.json" "${CONFIG_DIR}/caddy.json"
+  local caddy_source
+  caddy_source="$(deploy_assets)/caddy/${CADDY_PROFILE}.json"
+  [[ -f "$caddy_source" ]] || die "Caddy profile not found: ${CADDY_PROFILE}"
+  install -m 0644 "$caddy_source" "${CONFIG_DIR}/caddy.json"
   sed -i "s/deploy\\.example\\.com/${CONTROL_HOST}/g" "${CONFIG_DIR}/caddy.json"
 
   rm -f "${CADDY_STATE_DIR}/caddy/autosave.json" \
@@ -714,6 +733,7 @@ Hardvoxel is installed.
 Control plane: https://${CONTROL_HOST}
 Runtime:       ${RUNTIME}
 Release:       ${RELEASE_DIR}
+Caddy profile: ${CADDY_PROFILE}
 State:         ${STATE_DIR}
 Caddy data:    ${CADDY_STATE_DIR}
 

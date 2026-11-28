@@ -427,6 +427,15 @@ daemon's lifetime.
 
 ## TLS
 
+Caddy obtains and renews public certificates. The bootstrap config comes from a profile:
+
+- `production` — public ACME, the default.
+- `pebble` — Pebble's ACME test server, for offline sandbox testing.
+- `internal` — Caddy's internal CA, for local HTTPS.
+
+The profile is selected at install time with `--caddy-profile`; upgrades keep the existing Caddy
+configuration.
+
 - Automatic HTTPS per host with HTTP-01 in v1.
 - Caddy issues a certificate for the control-plane hostname the same way.
 - The control-plane hostname must resolve to the server before HTTPS works.

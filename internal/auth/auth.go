@@ -96,12 +96,17 @@ func ParseBearer(header string) (id, secret string, ok bool) {
 
 // VerifyToken checks expiry, revocation, and the secret hash.
 func VerifyToken(token *Token, secret string) bool {
+	return VerifyTokenAt(token, secret, time.Now())
+}
+
+// VerifyTokenAt is the pure token check with an explicit current time.
+func VerifyTokenAt(token *Token, secret string, at time.Time) bool {
 	if token == nil || token.RevokedAt != nil {
 		return false
 	}
 	if token.ExpiresAt != nil {
 		expiry, err := time.Parse(time.RFC3339Nano, *token.ExpiresAt)
-		if err != nil || !expiry.After(time.Now()) {
+		if err != nil || !expiry.After(at) {
 			return false
 		}
 	}

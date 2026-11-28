@@ -84,6 +84,10 @@ Set `HARDVOXEL_SHA256` to the release archive checksum for a fully pinned downlo
 checkout, set `HARDVOXEL_BIN_DIR` to a directory containing `hardvoxel` and `hardvoxel-daemon` to
 skip the download.
 
+`--caddy-profile` selects the Caddy bootstrap TLS profile: `production` (default, public ACME),
+`pebble` (offline ACME test server), or `internal` (Caddy local CA). Profiles live in
+`deploy/caddy/`.
+
 To upgrade an existing install, rerun the installer with `--upgrade`:
 
 ```bash

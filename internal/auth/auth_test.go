@@ -34,6 +34,19 @@ func TestExpiredToken(t *testing.T) {
 	}
 }
 
+func TestVerifyTokenAt(t *testing.T) {
+	days := 1
+	token, _ := CreateTokenRecord("test", []string{"read"}, &days)
+	_, secret, _ := ParseBearer("Bearer " + token.Plaintext)
+	expiry, _ := time.Parse(time.RFC3339Nano, *token.ExpiresAt)
+	if !VerifyTokenAt(token, secret, expiry.Add(-time.Minute)) {
+		t.Fatal("token should be valid before expiry")
+	}
+	if VerifyTokenAt(token, secret, expiry.Add(time.Minute)) {
+		t.Fatal("token should be expired after expiry")
+	}
+}
+
 func TestRevokedToken(t *testing.T) {
 	token, _ := CreateTokenRecord("test", []string{"read"}, nil)
 	revoked := time.Now().UTC().Format(time.RFC3339Nano)
