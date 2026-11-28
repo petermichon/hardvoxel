@@ -229,6 +229,7 @@ hv_<id>_<secret>
 - Failed authentication is rate-limited.
 - Authentication failures, token changes, deployments, and volume deletion are audited.
 - Audit and token metadata are readable only over the local admin socket.
+- Audit events are pruned to 10,000 rows or 90 days, whichever keeps more.
 
 ## Secrets
 
