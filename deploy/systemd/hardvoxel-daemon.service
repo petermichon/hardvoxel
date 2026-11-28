@@ -13,7 +13,7 @@ ExecStart=/usr/local/bin/hardvoxel-daemon \
   --state /var/lib/hardvoxel/state.db \
   --api 127.0.0.1:8787 \
   --admin-socket /run/hardvoxel/admin.sock \
-  --caddy-admin http://127.0.0.1:2019
+  --caddy-admin unix//run/hardvoxel-caddy/admin.sock
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=30
@@ -35,7 +35,7 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

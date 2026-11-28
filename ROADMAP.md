@@ -23,17 +23,22 @@ local daemon and an embedded Caddy ingress.
 - [ ] Token rotation, rate limiting, and an audit log.
 - [x] Token management over the local admin socket.
 - [x] Caddy ingress adapter for app routes.
-- [ ] Caddy supervisor, bootstrap config, automatic TLS, and static control-plane route.
+- [x] Caddy supervisor, bootstrap config, Unix-socket admin, and static control-plane route.
+- [x] Boot-time route reconciliation from running containers.
+- [x] Periodic route reconciliation for out-of-band restarts.
+- [ ] Verify TLS issuance for the control plane and app hosts on a real domain.
+- [ ] Request draining before old container removal.
+- [ ] Verify the route after activation.
 - [x] Runtime adapter for Docker and Podman.
 - [ ] Project-scoped secret files with metadata, values kept out of the spec and SQLite.
 - [x] Read-only secret mounts with per-container UID/GID; explicit environment fallback.
 - [ ] `hardvoxel secret set/list/rm` over SSH admin.
 - [x] Secret validation before deploy.
 - [x] Health-gated rolling and recreate deploys.
-- [ ] Request draining, route verification, and rollback.
+- [ ] Rollback from deployment snapshots.
 - [ ] CLI over HTTPS with `hardvoxel login`, plus `hardvoxel admin` over SSH.
 - [ ] `up`, `down`, `status`, `logs`, and `rollback`.
-- [ ] Installer and systemd units.
+- [ ] Installer.
 - [ ] Migration from the alpha `hardvoxel.json` workflow.
 - [ ] Docs and the first tagged release.
 

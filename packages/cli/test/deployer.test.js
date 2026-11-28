@@ -235,4 +235,34 @@ describe("deployer", () => {
     expect(create.mounts[0].target).toBe("/run/secrets/db_password");
     expect(create.mounts[0].source.endsWith("db_password")).toBe(true);
   });
+
+  test("reconciles routes from the newest running container per service", async () => {
+    const runtime = fakeRuntime({
+      containers: [
+        {
+          Id: "new-id",
+          Created: "2026-01-02T00:00:00Z",
+          State: { Running: true },
+          Config: { Labels: { "hardvoxel.service": "web" } },
+          NetworkSettings: { Networks: { "hv-my-app": { IPAddress: "10.0.0.5" } } },
+        },
+        {
+          Id: "old-id",
+          Created: "2026-01-01T00:00:00Z",
+          State: { Running: true },
+          Config: { Labels: { "hardvoxel.service": "web" } },
+          NetworkSettings: { Networks: { "hv-my-app": { IPAddress: "10.0.0.4" } } },
+        },
+      ],
+    });
+    const ingress = fakeIngress();
+    const deployer = makeDeployer(runtime, ingress);
+
+    state.applyProject("my-app", spec);
+    await deployer.reconcile();
+
+    expect(ingress.events).toEqual([
+      ["routes", [{ host: "app.example.com", upstream: "10.0.0.5:80" }]],
+    ]);
+  });
 });

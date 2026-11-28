@@ -21,11 +21,15 @@ const spec = {
 let dir;
 let daemon;
 let deployCalls;
+let reconcileCalls;
 
 function fakeDeployer() {
   return {
     async deploy(...args) {
       deployCalls.push(args);
+    },
+    async reconcile() {
+      reconcileCalls += 1;
     },
   };
 }
@@ -81,6 +85,7 @@ async function createToken(scopes = ["deploy", "read"]) {
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "hardvoxel-daemon-"));
   deployCalls = [];
+  reconcileCalls = 0;
   daemon = await createDaemon({
     statePath: join(dir, "state.db"),
     adminSocket: join(dir, "admin.sock"),
@@ -103,6 +108,10 @@ describe("daemon skeleton", () => {
     const response = await apiRequest(daemon.apiPort(), "GET", "/v1/health");
     expect(response.status).toBe(200);
     expect(response.body.status).toBe("ok");
+  });
+
+  test("reconciles routes on start", () => {
+    expect(reconcileCalls).toBe(1);
   });
 
   test("rejects apply without a token", async () => {

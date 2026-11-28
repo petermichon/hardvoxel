@@ -115,6 +115,18 @@ export class StateStore {
     };
   }
 
+  listProjects() {
+    return this.db
+      .prepare("SELECT name, spec_json, spec_hash, updated_at FROM projects ORDER BY name")
+      .all()
+      .map((row) => ({
+        project: row.name,
+        spec: JSON.parse(row.spec_json),
+        spec_hash: row.spec_hash,
+        updated_at: row.updated_at,
+      }));
+  }
+
   getDeployment(id) {
     const row = this.db
       .prepare(

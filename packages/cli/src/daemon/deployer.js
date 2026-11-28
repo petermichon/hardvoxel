@@ -98,6 +98,20 @@ function publishedPort(info, containerPort) {
   return bindings.find((binding) => binding.HostPort)?.HostPort ?? null;
 }
 
+function newestByService(containers) {
+  const result = new Map();
+  for (const container of containers) {
+    if (container.State?.Running === false) continue;
+    const service = container.Config?.Labels?.["hardvoxel.service"];
+    if (!service) continue;
+    const previous = result.get(service);
+    if (!previous || String(container.Created ?? "") > String(previous.Created ?? "")) {
+      result.set(service, container);
+    }
+  }
+  return result;
+}
+
 export async function waitForHealth({ runtime, id, service, network }) {
   const info = await runtime.inspect(id);
   const health = service.healthcheck;
@@ -324,5 +338,26 @@ export function createDeployer(options) {
     });
   }
 
-  return { deploy };
+  async function reconcile() {
+    if (!ingress || queues.size > 0) return;
+
+    const routes = [];
+    for (const record of state.listProjects()) {
+      const containers = await runtime.listContainers(record.project);
+      const byService = newestByService(containers);
+
+      for (const [serviceName, service] of Object.entries(record.spec.services)) {
+        if (!service.domain) continue;
+        const container = byService.get(serviceName);
+        if (!container) continue;
+
+        const ip = containerIp(container, networkName(record.project));
+        if (ip) routes.push({ host: service.domain, upstream: `${ip}:${service.port}` });
+      }
+    }
+
+    await ingress.setRoutes(routes);
+  }
+
+  return { deploy, reconcile };
 }

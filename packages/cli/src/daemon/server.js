@@ -46,14 +46,19 @@ export async function createDaemon(options = {}) {
   const apiHost = options.apiHost ?? "127.0.0.1";
   const apiPort = options.apiPort ?? 8787;
   const adminSocket = options.adminSocket ?? "/run/hardvoxel/admin.sock";
+  const reconcileIntervalMs = options.reconcileIntervalMs ?? 0;
   const version = options.version ?? VERSION;
 
   const state = new StateStore(statePath);
   const runtime = options.runtime ?? createRuntime();
   const ingress =
     options.ingress ??
-    (options.caddyAdminUrl
-      ? createCaddyIngress({ adminUrl: options.caddyAdminUrl, fetchImpl: options.fetchImpl })
+    (options.caddyAdminUrl || options.caddyAdminSocket
+      ? createCaddyIngress({
+          adminUrl: options.caddyAdminUrl,
+          adminSocket: options.caddyAdminSocket,
+          fetchImpl: options.fetchImpl,
+        })
       : null);
   const deployer =
     options.deployer ??
@@ -71,10 +76,20 @@ export async function createDaemon(options = {}) {
   const adminServer = createServer(createHandler({ state, version, admin: true, deployer }));
 
   let closed = false;
+  let reconcileTimer = null;
 
   async function start() {
     try {
       state.markInterruptedDeployments();
+
+      if (typeof deployer.reconcile === "function") {
+        try {
+          await deployer.reconcile();
+        } catch (error) {
+          console.warn(`hardvoxel-daemon: route reconcile failed: ${error.message}`);
+        }
+      }
+
       await listen(apiServer, apiPort, apiHost);
 
       mkdirSync(dirname(adminSocket), { recursive: true, mode: 0o750 });
@@ -86,6 +101,17 @@ export async function createDaemon(options = {}) {
 
       await listen(adminServer, adminSocket);
       chmodSync(adminSocket, 0o660);
+
+      if (reconcileIntervalMs > 0 && typeof deployer.reconcile === "function") {
+        reconcileTimer = setInterval(() => {
+          deployer.reconcile().catch((error) => {
+            console.warn(
+              `hardvoxel-daemon: periodic route reconcile failed: ${error.message}`,
+            );
+          });
+        }, reconcileIntervalMs);
+        reconcileTimer.unref?.();
+      }
     } catch (error) {
       await close();
       throw error;
@@ -95,6 +121,11 @@ export async function createDaemon(options = {}) {
   async function close() {
     if (closed) return;
     closed = true;
+
+    if (reconcileTimer) {
+      clearInterval(reconcileTimer);
+      reconcileTimer = null;
+    }
 
     await Promise.all([closeServer(apiServer), closeServer(adminServer)]);
 

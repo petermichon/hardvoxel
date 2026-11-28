@@ -10,17 +10,17 @@
 - [x] Deploy pipeline: pull, network, create, start, health gate, route set, remove old.
 - [x] Rolling and recreate strategies.
 - [x] Caddy ingress adapter: app route set by `@id`.
+- [x] Caddy control-plane bootstrap, Linux service, and Unix-socket admin.
+- [x] Boot-time route reconciliation from running containers.
+- [x] Periodic route reconciliation for out-of-band restarts.
 - [x] Secret file mounts, env secrets, and missing-secret validation.
 - [x] Podman integration smoke test.
 
 ## v1 platform
 
-- [ ] Caddy control-plane bootstrap: `@id: hardvoxel-apps`, static route, TLS.
-- [ ] Caddy supervisor: systemd unit, admin socket, resume on boot, certificate storage.
 - [ ] Request draining before old container removal.
 - [ ] Verify the route after activation.
-- [ ] Reconcile containers and routes on daemon boot.
-- [ ] Reconcile Caddy routes after out-of-band container restarts.
+- [ ] Verify TLS issuance for the control plane and app hosts on a real domain.
 - [ ] Port-conflict detection for 80/443 before any change.
 - [ ] Normalize published ports to `127.0.0.1` unless the config sets a host IP.
 - [ ] Token rotation, expiry warnings, rate limiting, and audit log.
@@ -33,7 +33,7 @@
 - [ ] `up`, `down`, `status`, `logs`, and `rollback`.
 - [ ] Deployment snapshots and rollback: a new current deployment from an older snapshot, with
       10-deployment / 30-day retention.
-- [ ] Installer and systemd units.
+- [ ] Installer.
 - [ ] Tests: unit, Caddy config rendering, auth scopes, expiry, revocation, secret permissions,
       missing secrets, env fallback, rotation, rollback creates a new deployment, and an integration
       pass with Podman.

@@ -1,8 +1,8 @@
 # Architecture
 
 Status: **v1 target.** The alpha CLI is the foundation. The config schema, daemon skeleton, runtime
-adapter, and health-gated deploy pipeline are in place; Caddy supervision, the HTTPS CLI, and the
-installer are not shipped yet.
+adapter, health-gated deploy pipeline, and Caddy bootstrap/supervision templates are in place; the
+HTTPS CLI and installer are not shipped yet.
 
 ## Product contract
 
@@ -375,10 +375,10 @@ is still pending.
 ## Process model
 
 - `hardvoxel-daemon.service` runs the daemon.
-- `hardvoxel-caddy.service` runs Caddy from a bootstrap config that exposes the admin socket and
-  the static control-plane route, then resumes its last saved config after a restart.
-- Caddy autosaves the active config under `/var/lib/hardvoxel/caddy`; the service sets
-  `XDG_CONFIG_HOME` so the path is stable.
+- `hardvoxel-caddy.service` runs Caddy from `/etc/hardvoxel/caddy.json` with `--resume`. The first
+  boot loads the static bootstrap; later restarts resume the last autosaved config.
+- Caddy autosaves under `/var/lib/hardvoxel-caddy/caddy`; certificates and ACME state live there
+  too.
 - Caddy runs one HTTP server with two route sets: a static control-plane route for the API hostname,
   and an app route set managed by the daemon.
 - The daemon replaces only the app route set through Caddy's config API, targeted by `@id`; it never
@@ -387,8 +387,8 @@ is still pending.
   out.
 - The daemon does not rewrite a Caddyfile and reload by signal.
 - If the daemon crashes, Caddy keeps serving the last config and containers keep running.
-- If Caddy crashes, systemd restarts it and it resumes the last working config.
-- On boot, the daemon reconciles containers and routes against SQLite.
+- If Caddy crashes, systemd restarts it and it resumes the last autosaved config.
+- On boot and periodically, the daemon reconciles app routes from the running containers.
 
 Caddy is a separate process, not a library inside the daemon. Ingress should not depend on the
 daemon's lifetime.
@@ -405,18 +405,16 @@ daemon's lifetime.
  app container :3000
 ```
 
-- Caddy joins each project network with `docker network connect` when the project is created and
-  leaves it when the project is removed.
 - Caddy routes by host: the control-plane hostname goes to the daemon; app hostnames go to project
   containers.
 - Caddy routes target the container's IP on the project network and the container port. The route
-  is re-applied on every deploy.
+  is re-applied on every deploy and on daemon boot.
 - Stable aliases such as `hv-<project>-<service>` are used for service-to-service DNS, not for
   ingress.
 - The control-plane hostname must be separate from every app hostname.
 - App containers cannot reach the admin socket.
-- If the runtime changes a container's address outside a deploy, the next deploy re-applies the
-  route. A reconcile pass for out-of-band restarts is still pending.
+- If the runtime changes a container's address outside a deploy, the next deploy or the periodic
+  reconcile re-applies the route.
 
 ## TLS
 
@@ -426,7 +424,7 @@ daemon's lifetime.
 - DNS-01 for wildcard certificates comes later and needs a Caddy build with the DNS provider
   module.
 - On-demand TLS with an authorization endpoint in the daemon comes later, for customer domains.
-- Certificates and ACME state live in `/var/lib/hardvoxel/caddy`.
+- Certificates and ACME state live in `/var/lib/hardvoxel-caddy`.
 - HTTP redirects to HTTPS by default.
 
 ## Security
@@ -446,7 +444,8 @@ daemon's lifetime.
 - A leaked `deploy` token cannot mint new tokens, read the audit log, or delete volumes through the
   API.
 - The control-plane hostname is separate from every app hostname.
-- Caddy's admin endpoint binds to a Unix socket owned by root and the `hardvoxel` group.
+- Caddy's admin endpoint binds to `/run/hardvoxel-caddy/admin.sock`, owned by the `hardvoxel` user
+  and group.
 - The daemon admin socket uses peer credentials; only root and the `hardvoxel` group can use it.
 - Caddy never receives the Docker socket. Only the daemon does.
 - The CLI runs unprivileged and talks to the daemon over HTTPS or the admin socket.

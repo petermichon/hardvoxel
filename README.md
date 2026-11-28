@@ -78,6 +78,9 @@ curl --unix-socket /tmp/hardvoxel/admin.sock \
   -d '{"name":"laptop","scopes":["deploy","read"]}'
 ```
 
+For Caddy, systemd units, and the control-plane bootstrap, see
+[`deploy/caddy/README.md`](deploy/caddy/README.md).
+
 ## Documentation
 
 - Site: <https://hardvoxel.com>
