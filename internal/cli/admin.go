@@ -30,15 +30,9 @@ func adminCommand(ctx context.Context, args []string, flags Flags, out io.Writer
 		rest = args[2:]
 	}
 
-	saved, err := ReadClientConfig()
+	ssh, err := sshTarget(flags)
 	if err != nil {
 		return err
-	}
-	ssh := flags.SSH
-	if ssh == "" {
-		if server, ok := saved.Servers[saved.Default]; ok {
-			ssh = server.SSH
-		}
 	}
 	hasLocal := fileExists(flags.AdminSocket)
 
@@ -95,7 +89,7 @@ func adminCommand(ctx context.Context, args []string, flags Flags, out io.Writer
 			sshRunner = command.SSH{}
 		}
 		remoteCommand := append([]string{"hardvoxel"}, remote...)
-		if err := sshRunner.Run(ctx, ssh, remoteCommand, out, os.Stderr); err != nil {
+		if err := sshRunner.Run(ctx, ssh, remoteCommand, nil, out, os.Stderr); err != nil {
 			return fmt.Errorf("remote admin command failed: %w", err)
 		}
 		return nil
@@ -309,13 +303,21 @@ func (t tokenView) LastUsedLabel() string {
 	return *t.LastUsedAt
 }
 
-func secretCommand(ctx context.Context, args []string, flags Flags, out io.Writer) error {
+func secretCommand(ctx context.Context, args []string, flags Flags, out io.Writer, sshRunner command.SSHRunner) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: hardvoxel secret set|list|rm")
 	}
 	action := args[0]
-	if !fileExists(flags.AdminSocket) {
-		return fmt.Errorf("secret commands run on the server; local admin socket not found at %s", flags.AdminSocket)
+	if action != "set" && action != "list" && action != "rm" {
+		return fmt.Errorf("usage: hardvoxel secret set|list|rm")
+	}
+	hasLocal := fileExists(flags.AdminSocket)
+	ssh, err := sshTarget(flags)
+	if err != nil {
+		return err
+	}
+	if !hasLocal && ssh == "" {
+		return fmt.Errorf("secret commands need the local admin socket at %s or --ssh <target>", flags.AdminSocket)
 	}
 	project := flags.Project
 	if project == "" {
@@ -325,6 +327,39 @@ func secretCommand(ctx context.Context, args []string, flags Flags, out io.Write
 			return err
 		}
 		project = spec.Project
+	}
+	if !hasLocal {
+		if sshRunner == nil {
+			sshRunner = command.SSH{}
+		}
+		remote := []string{"hardvoxel", "secret", action}
+		var stdin io.Reader
+		switch action {
+		case "set":
+			if len(args) < 2 {
+				return fmt.Errorf("usage: hardvoxel secret set <name>")
+			}
+			value, err := PromptHidden("Secret "+args[1]+": ", true)
+			if err != nil {
+				return err
+			}
+			if value == "" {
+				return fmt.Errorf("secret value is required")
+			}
+			remote = append(remote, args[1])
+			stdin = strings.NewReader(value)
+		case "rm":
+			if len(args) < 2 {
+				return fmt.Errorf("usage: hardvoxel secret rm <name>")
+			}
+			remote = append(remote, args[1])
+		}
+		remote = append(remote, "--project", project)
+		appendJSONFlag(&remote, flags.JSON)
+		if err := sshRunner.Run(ctx, ssh, remote, stdin, out, os.Stderr); err != nil {
+			return fmt.Errorf("remote secret command failed: %w", err)
+		}
+		return nil
 	}
 	client := NewAdminClient(flags.AdminSocket)
 	base := "/v1/admin/secrets/" + url.PathEscape(project)
@@ -411,4 +446,18 @@ func appendExpiryFlags(args *[]string, flags Flags) {
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+func sshTarget(flags Flags) (string, error) {
+	if flags.SSH != "" {
+		return flags.SSH, nil
+	}
+	saved, err := ReadClientConfig()
+	if err != nil {
+		return "", err
+	}
+	if server, ok := saved.Servers[saved.Default]; ok {
+		return server.SSH, nil
+	}
+	return "", nil
 }

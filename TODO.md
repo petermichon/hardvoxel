@@ -21,7 +21,7 @@
 - [x] Down, stop, and rollback: container/network removal, stopped state, snapshot rollback, and 404 fallback.
 - [x] Request draining: old containers are stopped with a 10-second timeout before removal.
 - [x] Failed-auth rate limiting and audit log, with `hardvoxel admin audit`.
-- [x] Secrets CLI: set/list/rm over the local admin socket, 0600 files, and audit events.
+- [x] Secrets CLI: set/list/rm over the local admin socket or `--ssh`, 0600 files, and audit events.
 - [x] SELinux-safe secret mounts with private `:Z` relabeling.
 - [x] Podman and CLI integration smoke tests.
 - [x] Go system: `hardvoxel` and `hardvoxel-daemon` binaries, Go tests, release archives, and
@@ -61,6 +61,8 @@
       integration script (`test/e2e.sh`).
 - [x] Local integration coverage for Docker, private registry auth (`test/registry.sh`), and SSH
       admin (`test/ssh-admin.sh`).
+- [x] CI runs Docker e2e, shellcheck, staticcheck, and govulncheck.
+- [x] Single-source the docs page and its Markdown mirror.
 - [x] Update the site and docs to describe the daemon, HTTPS control plane, and embedded ingress.
 
 ## v1.x

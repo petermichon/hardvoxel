@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -74,7 +73,7 @@ func RunWith(ctx context.Context, args []string, out, errOut io.Writer, deps Dep
 	case "admin":
 		return adminCommand(ctx, rest, flags, out, deps.SSH)
 	case "secret":
-		return secretCommand(ctx, rest, flags, out)
+		return secretCommand(ctx, rest, flags, out, deps.SSH)
 	case "backup":
 		return backupCommand(ctx, flags, out)
 	case "control-host":
@@ -103,9 +102,9 @@ Usage:
   hardvoxel admin token revoke <id>
   hardvoxel admin audit [--limit 100]
   hardvoxel admin volume rm <name> --project <name> --yes
-  hardvoxel secret set <name> [--project <name>]
-  hardvoxel secret list [--project <name>]
-  hardvoxel secret rm <name> [--project <name>]
+  hardvoxel secret set <name> [--project <name>] [--ssh <target>]
+  hardvoxel secret list [--project <name>] [--ssh <target>]
+  hardvoxel secret rm <name> [--project <name>] [--ssh <target>]
   hardvoxel --local up|down|status|logs
   hardvoxel help
   hardvoxel version
@@ -117,7 +116,7 @@ Options:
   --project <name>          Project for logs/status
   --force                   Redeploy even when the spec is unchanged
   --follow / --no-follow    Follow logs (default: follow)
-  --ssh <target>            SSH target for admin commands
+  --ssh <target>            SSH target for admin and secret commands
   --admin-socket <path>     Local admin socket (default: ` + defaultAdminSocket + `)
   --token-stdin             Read the login token from stdin
   -h, --help                Show this message
@@ -630,12 +629,4 @@ func printRawJSON(out io.Writer, data []byte) error {
 		return writeErr
 	}
 	return printJSON(out, value)
-}
-
-// runCommand runs a local command with inherited stdio.
-func runCommand(ctx context.Context, out, errOut io.Writer, name string, args ...string) error {
-	command := exec.CommandContext(ctx, name, args...)
-	command.Stdout = out
-	command.Stderr = errOut
-	return command.Run()
 }

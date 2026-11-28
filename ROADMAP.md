@@ -22,6 +22,8 @@ a local daemon and an embedded Caddy ingress.
 - [x] Go daemon and CLI, replacing the Node system.
 - [x] Offline Pebble + Caddy ACME sandbox for certificate-flow testing.
 - [x] Local Docker, private-registry auth, and SSH admin integration tests.
+- [x] CI Docker e2e, shellcheck, staticcheck, and govulncheck.
+- [x] Single-source the docs page and Markdown mirror.
 - [x] Daemon behind Caddy with an HTTPS API, a local admin socket, and SQLite state.
 - [x] Bearer-token creation, hashing, `deploy`/`read` scopes, expiry, revocation, and auth.
 - [x] Rate limiting and audit log.

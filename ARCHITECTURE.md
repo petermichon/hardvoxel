@@ -62,7 +62,7 @@ daemon
 - Uses HTTPS with a bearer token for normal operations.
 - Reads `hardvoxel.json`, sends the spec to the daemon, and renders deployment progress.
 - Supports `--json` for scripts. The API is the stable interface, not CLI output.
-- `hardvoxel admin ...` runs over SSH against the local admin socket.
+- `hardvoxel admin ...` and `hardvoxel secret ...` can run over SSH against the local admin socket.
 - Keeps `up`, `down`, `status`, and `logs`, and adds `rollback`.
 - The direct-to-Docker development path remains available with `--local`.
 - The HTTPS CLI implements `login`, `up`, `status`, `deployments`, `logs`, `down`, `rollback`,
@@ -276,7 +276,7 @@ This lets a non-root container read its own secret without exposing the master f
 
 ### Management
 
-- Local admin over SSH only: `hardvoxel secret set/list/rm`.
+- Local admin socket, optionally over SSH: `hardvoxel secret set/list/rm`.
 - `set` prompts with hidden input; there is no `--value` flag. Automation uses stdin.
 - `list` shows names and modification times, never values.
 - A missing secret fails the deploy before the old version is touched.
@@ -584,7 +584,7 @@ replace the node proxy. Shared storage across machines is not promised.
 | Token lifetime | 90 days by default | Expiry, rotation, and revocation are built in. |
 | Secret storage | `0600` files outside SQLite | DB copies and backups do not leak values. |
 | Secret delivery | Read-only file mounts by default | Avoids env leakage; env fallback is explicit. |
-| Secret management | Local admin socket only | Same management-surface rule as tokens. |
+| Secret management | Local admin socket, optionally over SSH | Same management-surface rule as tokens. |
 | Secret encryption | Host disk encryption | A key on the same disk is not a root boundary. |
 | Browser UI | Not in v1 | CLI and API first. |
 | Control-plane hostname | Required | TLS and routing; separate from app hosts. |

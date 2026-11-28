@@ -145,4 +145,8 @@ TOKEN_ID="$(printf '%s' "$TOKEN_JSON" |
 "$CLI" admin audit --ssh "$SSH_TARGET" --json | grep -q 'token.create'
 "$CLI" admin token revoke --ssh "$SSH_TARGET" "$TOKEN_ID" --json >/dev/null
 "$CLI" admin token list --ssh "$SSH_TARGET" --json | grep -q '"revoked_at"'
+
+printf 's3cret\n' | "$CLI" secret set db_password --project my-app --ssh "$SSH_TARGET" >/dev/null
+"$CLI" secret list --project my-app --ssh "$SSH_TARGET" --json | grep -q 'db_password'
+"$CLI" secret rm db_password --project my-app --ssh "$SSH_TARGET" >/dev/null
 echo "ssh admin ok"

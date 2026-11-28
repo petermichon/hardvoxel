@@ -1,3 +1,5 @@
+import { docsMarkdown } from "../docs";
+
 export const pageMarkdown: Record<string, string> = {
   "/": `# Hardvoxel
 
@@ -24,145 +26,7 @@ Hardvoxel is an open-source appliance for running prebuilt OCI images on a Linux
 - Features: https://hardvoxel.com/features
 `,
 
-  "/docs": `# Docs
-
-Hardvoxel is a single-server appliance for prebuilt OCI images. Install the daemon and embedded Caddy once, then deploy over HTTPS from your project repository.
-
-V1 preview. The core deploy, rollback, secrets, and upgrade paths are tested. Fresh-server TLS and migration verification are still in progress.
-
-## Requirements
-
-- A dedicated Linux server, amd64 or arm64.
-- Rootful Docker Engine or rootful Podman.
-- A control-plane DNS name, such as deploy.example.com.
-- Ports 80 and 443 reachable from the internet.
-
-The installer installs pinned Hardvoxel and Caddy releases, verifies their checksums, and owns ports 80 and 443. Do not run another reverse proxy on the same host.
-
-## Install
-
-Point the control-plane hostname at the server, then run:
-
-~~~sh
-curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
-  sudo env HARDVOXEL_VERSION=0.1.0 bash -s -- --control-host deploy.example.com
-~~~
-
-Create the first token on the server:
-
-~~~sh
-sudo hardvoxel admin token create --name laptop
-~~~
-
-The token is shown once. The installer records the control-plane hostname and starts the daemon and Caddy. App hostnames and the control-plane hostname must all resolve to this server before TLS can be issued.
-
-## Deploy a project
-
-Keep a hardvoxel.json in the project repository:
-
-~~~json
-{
-  "version": 1,
-  "project": "my-app",
-  "services": {
-    "web": {
-      "image": "ghcr.io/example/my-app:1.4.0",
-      "domain": "app.example.com",
-      "port": 3000,
-      "healthcheck": {
-        "path": "/health",
-        "interval": 5,
-        "timeout": 3,
-        "retries": 3
-      }
-    }
-  }
-}
-~~~
-
-From your laptop:
-
-~~~sh
-hardvoxel login https://deploy.example.com
-hardvoxel up
-hardvoxel status
-~~~
-
-Hardvoxel pulls the image, starts the container without a route, waits for the health check, switches the Caddy route, drains the previous container, and then removes it. A failed health check leaves the previous version serving.
-
-If the spec is unchanged and the current deployment succeeded, up returns without redeploying. Use --force to pull and redeploy anyway, including when the config uses a moving tag such as latest.
-
-## Commands
-
-- login <url>: store a server URL and token locally.
-- up [--force]: apply hardvoxel.json; skip unchanged, or force a redeploy.
-- status: show the project and latest deployment.
-- deployments: list deployment snapshots.
-- logs <service>: follow one service's logs.
-- rollback <id>: deploy an older snapshot as the new current version.
-- stop: stop the project's containers and keep its state.
-- down: stop and remove the project's containers and network.
-- secret set|list|rm: manage local project secrets on the server.
-- admin token|audit|volume: manage tokens, audit events, and volumes.
-
-## Configuration
-
-- version: optional schema version, currently 1.
-- project: required; lowercase letters, digits, and dashes.
-- services: required; at least one service.
-- image: required; a prebuilt OCI image reference.
-- domain: optional app hostname served by Caddy with automatic TLS.
-- port: container HTTP port for ingress; required with domain.
-- ports: optional host binds such as "8080:80"; loopback by default.
-- env: optional object of string, number, or boolean values.
-- secrets: optional project-scoped secret names mounted at /run/secrets.
-- volumes: optional named volumes such as "data:/data".
-- healthcheck: optional HTTP path, port, interval, timeout, and retries.
-- resources: optional CPU and memory limits.
-- strategy: optional rolling or recreate; defaults by volume use.
-
-## Secrets
-
-Secrets are files on the server, not database rows. Set them locally on the server over its admin socket:
-
-~~~sh
-sudo hardvoxel secret set db_password --project my-app
-sudo hardvoxel secret list --project my-app
-~~~
-
-Reference a secret from the config. It is mounted read-only at /run/secrets/db_password:
-
-~~~json
-"secrets": ["db_password"]
-"env_from_secrets": { "DB_PASSWORD": "db_password" }
-~~~
-
-Existing containers keep their copy until they are redeployed. V1 has no secret versioning; rollback resolves the current secret values.
-
-## Upgrades
-
-Rerun the installer with a pinned ref. It installs a new versioned release, backs up SQLite, switches the current release, and restarts only the daemon. Caddy and the application containers keep serving traffic.
-
-~~~sh
-curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
-  sudo env HARDVOXEL_VERSION=0.2.0 bash -s -- --upgrade
-~~~
-
-If the new daemon does not become healthy, the installer switches back to the previous release and restores the state backup. Use --upgrade-binaries to update Caddy too; that restarts Caddy and briefly interrupts ingress.
-
-## What it does not do
-
-- No builds. You build and push the image.
-- No multi-server pooling yet. V1 targets one server.
-- No hosted service, account, or paid plan.
-- No Kubernetes or external ingress integration.
-- No automatic updates. Upgrades are an explicit operator action.
-
-## Links
-
-- Features: https://hardvoxel.com/features
-- About: https://hardvoxel.com/about
-`,
+  "/docs": docsMarkdown,
 
   "/features": `# Features
 
@@ -225,7 +89,7 @@ Hardvoxel is a single-server appliance. A local daemon owns the container runtim
 
 ## Tokens and audit
 
-Tokens have the form hv_<id>_<secret>, are hashed at rest, scoped, expiring, revocable, and shown once. Failed authentication is rate-limited. Authentication failures, token changes, deployments, and volume deletion are audited. Token and secret management stay on the local admin socket.
+Tokens have the form hv_<id>_<secret>, are hashed at rest, scoped, expiring, revocable, and shown once. Failed authentication is rate-limited. Authentication failures, token changes, deployments, and volume deletion are audited. Token and secret management stay on the local admin socket, optionally reached over SSH.
 
 ## Secrets
 

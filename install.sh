@@ -2,7 +2,9 @@
 set -euo pipefail
 
 CADDY_VERSION="2.11.9"
+# shellcheck disable=SC2034  # referenced through indirect expansion below
 CADDY_SHA_AMD64="0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75"
+# shellcheck disable=SC2034  # referenced through indirect expansion below
 CADDY_SHA_ARM64="9e5e76d7888542924de2c25353ae87c5f77e2a22c5b1198633cae13688922282e05383d142599205c88d8d80eee5e967d291214d7abce4835329a191b20dd6e0"
 
 INSTALL_ROOT="/opt/hardvoxel"
@@ -31,7 +33,10 @@ PREVIOUS_RELEASE=""
 BACKUP_DIR=""
 TMP=""
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd || pwd)"
+SCRIPT_DIR=""
+if ! SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"; then
+  SCRIPT_DIR="$PWD"
+fi
 
 usage() {
   cat <<'EOF'
@@ -426,7 +431,8 @@ prepare_current() {
   fi
 
   if [[ -d "$APP_DIR" ]]; then
-    local legacy="${RELEASES_DIR}/legacy-$(date +%Y%m%d%H%M%S)"
+    local legacy
+    legacy="${RELEASES_DIR}/legacy-$(date +%Y%m%d%H%M%S)"
     log "Moving the pre-Go app directory to ${legacy##*/}"
     mv "$APP_DIR" "$legacy"
     warn "automatic rollback to the pre-Go release is not available"
@@ -525,8 +531,7 @@ render_caddy() {
 }
 
 wait_for_daemon() {
-  local attempt
-  for attempt in $(seq 1 60); do
+  for _ in $(seq 1 60); do
     if curl -fsS http://127.0.0.1:8787/v1/health >/dev/null 2>&1; then
       return 0
     fi
@@ -536,8 +541,7 @@ wait_for_daemon() {
 }
 
 wait_for_caddy() {
-  local attempt
-  for attempt in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     [[ -S /run/hardvoxel-caddy/admin.sock ]] && return 0
     sleep 0.5
   done

@@ -61,7 +61,8 @@ function SecurityPage() {
               explicit.
             </li>
             <li>
-              Token management, audit, secrets, and volume deletion stay on the local admin socket.
+              Token management, audit, secrets, and volume deletion stay on the local admin socket,
+              optionally reached over SSH.
             </li>
           </ul>
 

@@ -139,7 +139,8 @@ hardvoxel down
 
 `up` skips the deploy when the spec is unchanged and the current deployment succeeded. Use
 `hardvoxel up --force` to pull and redeploy anyway, including when the config uses a moving tag
-such as `latest`.
+such as `latest`. Admin and secret commands can use `--ssh <target>` when the CLI is not on the
+server.
 
 For Caddy, systemd units, and the control-plane bootstrap, see
 [`deploy/caddy/README.md`](deploy/caddy/README.md).

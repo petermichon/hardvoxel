@@ -25,14 +25,18 @@ func (OS) Run(ctx context.Context, name string, args []string, stdout, stderr io
 
 // SSHRunner executes a remote command through ssh.
 type SSHRunner interface {
-	Run(ctx context.Context, target string, args []string, stdout, stderr io.Writer) error
+	Run(ctx context.Context, target string, args []string, stdin io.Reader, stdout, stderr io.Writer) error
 }
 
 // SSH runs remote commands with the system ssh client.
 type SSH struct{}
 
 // Run implements SSHRunner. Target may contain ssh flags, such as "-p 2222 user@host".
-func (SSH) Run(ctx context.Context, target string, args []string, stdout, stderr io.Writer) error {
+func (SSH) Run(ctx context.Context, target string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	sshArgs := append(strings.Fields(target), args...)
-	return OS{}.Run(ctx, "ssh", sshArgs, stdout, stderr)
+	cmd := exec.CommandContext(ctx, "ssh", sshArgs...)
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	return cmd.Run()
 }

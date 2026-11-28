@@ -84,7 +84,7 @@ type fakeSSH struct {
 	args   []string
 }
 
-func (f *fakeSSH) Run(ctx context.Context, target string, args []string, stdout, stderr io.Writer) error {
+func (f *fakeSSH) Run(ctx context.Context, target string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	f.target = target
 	f.args = append([]string{}, args...)
 	return nil
@@ -107,6 +107,28 @@ func TestRemoteAdminUsesInjectedSSH(t *testing.T) {
 		t.Fatalf("target = %q", ssh.target)
 	}
 	expected := []string{"hardvoxel", "admin", "token", "list"}
+	if !reflect.DeepEqual(ssh.args, expected) {
+		t.Fatalf("args = %#v", ssh.args)
+	}
+}
+
+func TestRemoteSecretUsesInjectedSSH(t *testing.T) {
+	t.Setenv("HARDVOXEL_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	ssh := &fakeSSH{}
+	deps := Dependencies{SSH: ssh, Exec: command.OS{}}
+	var out bytes.Buffer
+	err := RunWith(context.Background(), []string{
+		"secret", "list",
+		"--project", "my-app",
+		"--ssh", "deploy@example.com",
+	}, &out, &out, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ssh.target != "deploy@example.com" {
+		t.Fatalf("target = %q", ssh.target)
+	}
+	expected := []string{"hardvoxel", "secret", "list", "--project", "my-app"}
 	if !reflect.DeepEqual(ssh.args, expected) {
 		t.Fatalf("args = %#v", ssh.args)
 	}
