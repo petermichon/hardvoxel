@@ -11,7 +11,7 @@ export const Route = createFileRoute("/features")({
     ...pageHead({
       title: "Features | Hardvoxel",
       description:
-        "An open-source CLI for prebuilt OCI images: one JSON config, one command, and your own Docker host.",
+        "An open-source server appliance for prebuilt OCI images: one config, HTTPS control plane, embedded Caddy, health gates, and rollback.",
       path: "/features",
       image: "/og-features.jpg",
     }),

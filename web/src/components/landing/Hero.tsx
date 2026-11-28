@@ -16,8 +16,8 @@ export function Hero() {
             <span className="italic font-light">cloud.</span>
           </h1>
           <p className="mt-8 max-w-xl text-base text-muted-foreground md:text-lg">
-            Open-source and self-hosted. Run prebuilt images on your own Docker host with one small
-            config. Multi-server capacity pooling is on the roadmap.
+            Open-source and self-hosted. Run prebuilt images on your own server with one small
+            config, HTTPS, and automatic TLS. Multi-server capacity pooling is on the roadmap.
           </p>
           <div className="mt-10 flex flex-wrap items-center gap-4">
             <Link to="/docs" className="btn btn-primary btn-md">
@@ -36,10 +36,10 @@ export function Hero() {
           </div>
           <div className="mt-12 grid max-w-md grid-cols-3 gap-6 font-mono text-[13px] font-medium tracking-wide text-muted-foreground">
             <div>
-              <div className="display text-3xl text-foreground">1</div>Docker host
+              <div className="display text-3xl text-foreground">1</div>server
             </div>
             <div>
-              <div className="display text-3xl text-foreground">0</div>control planes
+              <div className="display text-3xl text-foreground">0</div>clusters
             </div>
             <div>
               <div className="display text-3xl text-foreground">100%</div>open source

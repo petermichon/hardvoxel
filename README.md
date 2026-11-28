@@ -1,28 +1,26 @@
 # Hardvoxel
 
-Hardvoxel is an open-source CLI for deploying prebuilt OCI images to your own Docker host.
+Hardvoxel is an open-source, single-server appliance for running prebuilt OCI images.
 
 It is **not** a hosted service. There is no pricing, paid plan, or support commitment.
 
-Status: **alpha**. The current release is a thin CLI that targets one Docker host. The v1 target is
-a single-server appliance with a local daemon, an HTTPS control plane, and an embedded Caddy
-ingress; see [ARCHITECTURE.md](ARCHITECTURE.md). Multi-server capacity pooling is later.
+Status: **v1 preview**. The local daemon, HTTPS control plane, embedded Caddy ingress, secrets,
+rollback, and in-place upgrades are implemented. Fresh-server TLS and migration verification, then
+the first tagged release, are still pending. Multi-server capacity pooling is later.
 
 ## What it does
 
-- Reads a `hardvoxel.json` file.
-- Pulls the images you specify.
-- Runs the containers with ports, environment variables, volumes, and a restart policy.
-- Gives you `up`, `down`, `status`, and `logs`.
-
-It is a small wrapper around the Docker CLI. It does not build images, manage a cluster,
-provision servers, or terminate TLS.
+- Installs a local daemon, pinned Node.js, and embedded Caddy on one Linux server.
+- Reads `hardvoxel.json` and deploys prebuilt images with domains, secrets, health checks, and volumes.
+- Pulls, starts unrouted, health-checks, switches the Caddy route, and drains the old container.
+- Keeps deployment snapshots, rolls back to a new current deployment, and upgrades with a daemon-only restart.
+- Does not build images, manage a cluster, provision servers, or offer a hosted service.
 
 ## Requirements
 
-- Node.js 22 or newer (Node.js 24 or newer for the daemon)
-- Docker Engine, running locally
-- Bun for the workspace scripts
+- A dedicated Linux server with rootful Docker Engine or Podman for the daemon.
+- Node.js 24 or newer; the installer provides a pinned build.
+- Bun for the workspace scripts.
 
 Podman works for local development: `HARDVOXEL_DOCKER=podman node packages/cli/bin/hardvoxel.js up`.
 
@@ -57,8 +55,8 @@ node packages/cli/bin/hardvoxel.js --local up
 
 Open <http://localhost:8080>.
 
-`--local` uses the alpha direct-to-Docker path. The v1 control plane uses `login` and then `up`
-without `--local`.
+`--local` uses the direct-to-Docker development path. The v1 control plane uses `login` and then
+`up` without `--local`.
 
 ## Server install (v1 preview)
 
@@ -101,7 +99,7 @@ containers keep serving traffic. If the new daemon does not become healthy, the 
 back to the previous release and restores the state backup. Use `--upgrade-binaries` to also update
 Node.js and Caddy; that restarts Caddy and briefly interrupts ingress.
 
-## Daemon (v1 target)
+## Daemon
 
 The daemon stores applied specs, deploys containers with a health gate, and exposes the control API.
 Caddy supervision, the HTTPS CLI, and in-place upgrades are in place; fresh-server real-domain TLS

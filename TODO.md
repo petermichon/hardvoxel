@@ -49,7 +49,7 @@
 - [x] Tests: unit, CLI config/auth/streaming, Caddy config rendering, auth scopes, expiry, revocation,
       secret permissions, missing secrets, env fallback, rotation, rollback creates a new deployment,
       and a real Podman + Caddy integration script (`packages/cli/test/e2e.sh`).
-- [ ] Update the site and docs to describe the daemon, HTTPS control plane, and embedded ingress.
+- [x] Update the site and docs to describe the daemon, HTTPS control plane, and embedded ingress.
 
 ## v1.x
 

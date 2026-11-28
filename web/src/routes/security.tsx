@@ -9,7 +9,7 @@ export const Route = createFileRoute("/security")({
     pageHead({
       title: "Security | Hardvoxel",
       description:
-        "How Hardvoxel's self-hosted CLI touches Docker, what you control, and how to report a vulnerability.",
+        "How Hardvoxel's local daemon, HTTPS control plane, Caddy ingress, and file-based secrets work, and how to report a vulnerability.",
       path: "/security",
     }),
   component: SecurityPage,
@@ -22,39 +22,94 @@ function SecurityPage() {
         <div className="mx-auto max-w-3xl px-6 py-24 md:py-32">
           <h1 className="display text-5xl md:text-7xl">Security.</h1>
           <p className="mt-6 max-w-xl text-muted-foreground">
-            Hardvoxel is a local CLI. It runs Docker commands on the host where you invoke it and
-            does not expose a network service of its own.
+            Hardvoxel is a single-server appliance. A local daemon owns the container runtime,
+            embedded Caddy owns ports 80 and 443, and the CLI talks to the daemon over HTTPS with a
+            bearer token.
           </p>
         </div>
       </section>
 
       <section>
         <div className="mx-auto max-w-3xl px-6 py-16 md:py-24">
-          <h2 className="display text-3xl">What the CLI touches</h2>
+          <h2 className="display text-3xl">What runs on the server</h2>
           <div className="mt-6 space-y-5 text-sm text-muted-foreground">
             <p>
-              It reads <code className="font-mono text-foreground">hardvoxel.json</code>, validates
-              it, and calls the Docker CLI to pull images and run containers.
+              <code className="font-mono text-foreground">hardvoxel-daemon</code> runs as root
+              because it talks to the Docker or Podman socket. It stores deployment state, token
+              hashes, and audit events in SQLite.
             </p>
             <p>
-              It does not run a daemon, open a port, store credentials, or send data to a Hardvoxel
-              server.
+              <code className="font-mono text-foreground">hardvoxel-caddy</code> runs as the
+              unprivileged <code className="font-mono text-foreground">hardvoxel</code> user with
+              only the capability to bind low ports. It terminates TLS, serves app hostnames, and
+              proxies the control plane to the daemon on loopback.
+            </p>
+            <p>
+              The CLI runs on your machine. It reads{" "}
+              <code className="font-mono text-foreground">hardvoxel.json</code> and sends the spec
+              to the daemon over HTTPS.
             </p>
           </div>
+
+          <h2 className="display mt-16 text-3xl">Public surface</h2>
+          <ul className="mt-6 space-y-2 text-sm text-muted-foreground">
+            <li>Ports 80 and 443 are served by Caddy. HTTP redirects to HTTPS.</li>
+            <li>The control-plane hostname exposes only the versioned HTTPS API.</li>
+            <li>SSH is reserved for system administration, install, upgrade, and recovery.</li>
+            <li>
+              App ingress and health checks use loopback-only ports by default; public ports are
+              explicit.
+            </li>
+            <li>
+              Token management, audit, secrets, and volume deletion stay on the local admin socket.
+            </li>
+          </ul>
+
+          <h2 className="display mt-16 text-3xl">Tokens and audit</h2>
+          <div className="mt-6 space-y-5 text-sm text-muted-foreground">
+            <p>
+              Tokens use the form{" "}
+              <code className="font-mono text-foreground">hv_&lt;id&gt;_&lt;secret&gt;</code>. Only
+              a SHA-256 hash is stored. Tokens are scoped, expire after 90 days by default, can be
+              revoked or rotated, and are shown once.
+            </p>
+            <p>
+              Failed authentication is rate-limited. Authentication failures, token changes,
+              deployments, and volume deletion are written to a local audit log. A deploy token is
+              high-trust: it can run arbitrary containers.
+            </p>
+          </div>
+
+          <h2 className="display mt-16 text-3xl">Secrets</h2>
+          <p className="mt-6 text-sm text-muted-foreground">
+            Secret values are files under{" "}
+            <code className="font-mono text-foreground">
+              /var/lib/hardvoxel/secrets/&lt;project&gt;/&lt;name&gt;
+            </code>{" "}
+            with mode 0600. The daemon makes a read-only per-container copy with mode 0400 and
+            mounts it at{" "}
+            <code className="font-mono text-foreground">/run/secrets/&lt;name&gt;</code>. Values are
+            not stored in SQLite, deployment snapshots, or logs. Environment fallback is explicit
+            and visible in <code className="font-mono text-foreground">docker inspect</code>.
+          </p>
+          <p className="mt-4 text-sm text-muted-foreground">
+            Use full-disk encryption on the host. The installer warns when it cannot detect LUKS.
+            Back up state and secrets separately, and keep the backup encrypted.
+          </p>
 
           <h2 className="display mt-16 text-3xl">What you control</h2>
           <ul className="mt-6 space-y-2 text-sm text-muted-foreground">
             <li>Which images run and where they come from.</li>
-            <li>Ports, environment variables, volumes, and restart policy.</li>
+            <li>Domains, DNS, firewall rules, and certificate issuance.</li>
             <li>The Docker daemon, the host, and the network.</li>
-            <li>Secrets, backups, and updates.</li>
+            <li>Secrets, backups, upgrades, and the rollback window.</li>
           </ul>
 
           <h2 className="display mt-16 text-3xl">Docker is your boundary</h2>
           <p className="mt-6 text-sm text-muted-foreground">
             Container isolation, image trust, and host hardening are Docker and operating-system
-            concerns. Run the CLI with the same care you give any process that can talk to the
-            Docker socket.
+            concerns. The daemon has the effective privileges of the Docker socket. Run it only on a
+            dedicated server you control.
           </p>
 
           <h2 className="display mt-16 text-3xl">Report a vulnerability</h2>

@@ -8,7 +8,7 @@ export const Route = createFileRoute("/docs")({
     pageHead({
       title: "Docs | Hardvoxel",
       description:
-        "Run Hardvoxel from source, write a hardvoxel.json config, and deploy prebuilt OCI images to your own Docker host.",
+        "Install Hardvoxel on a Linux server, deploy prebuilt OCI images over HTTPS, manage secrets, and upgrade in place.",
       path: "/docs",
     }),
   component: DocsPage,
@@ -29,8 +29,12 @@ function DocsPage() {
         <div className="mx-auto max-w-3xl px-6 py-24 md:py-32">
           <h1 className="display text-5xl md:text-7xl">Docs.</h1>
           <p className="mt-6 max-w-xl text-muted-foreground">
-            Hardvoxel is alpha. Run it from source, point it at a prebuilt image, and keep the host
-            you already have.
+            Hardvoxel is a single-server appliance for prebuilt OCI images. Install the daemon and
+            embedded Caddy once, then deploy over HTTPS from your project repository.
+          </p>
+          <p className="mt-4 max-w-xl text-sm text-muted-foreground">
+            V1 preview. The core deploy, rollback, secrets, and upgrade paths are tested.
+            Fresh-server TLS and migration verification are still in progress.
           </p>
         </div>
       </section>
@@ -39,51 +43,77 @@ function DocsPage() {
         <div className="mx-auto max-w-3xl px-6 py-16 md:py-24">
           <h2 className="display text-3xl">Requirements</h2>
           <ul className="mt-6 space-y-2 text-sm text-muted-foreground">
-            <li>Node.js 22 or newer</li>
-            <li>Docker Engine, running locally</li>
-            <li>git</li>
+            <li>A dedicated Linux server, amd64 or arm64.</li>
+            <li>Rootful Docker Engine or rootful Podman.</li>
+            <li>A control-plane DNS name, such as deploy.example.com.</li>
+            <li>Ports 80 and 443 reachable from the internet.</li>
           </ul>
           <p className="mt-4 text-sm text-muted-foreground">
-            Podman works too: set{" "}
-            <code className="font-mono text-foreground">HARDVOXEL_DOCKER=podman</code>.
+            The installer installs pinned Node.js and Caddy builds, verifies their checksums, and
+            owns ports 80 and 443. Do not run another reverse proxy on the same host.
           </p>
 
-          <h2 className="display mt-16 text-3xl">Quickstart</h2>
+          <h2 className="display mt-16 text-3xl">Install</h2>
           <p className="mt-6 text-sm text-muted-foreground">
-            Clone the repository and install the workspace:
+            Point the control-plane hostname at the server, then run:
           </p>
-          <CodeBlock>{`git clone https://github.com/petermichon/hardvoxel.git
-cd hardvoxel
-bun install`}</CodeBlock>
+          <CodeBlock>{`curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+  sudo bash -s -- --control-host deploy.example.com`}</CodeBlock>
+          <p className="mt-4 text-sm text-muted-foreground">
+            Create the first token on the server:
+          </p>
+          <CodeBlock>{`sudo hardvoxel admin token create --name laptop`}</CodeBlock>
+          <p className="mt-4 text-sm text-muted-foreground">
+            The token is shown once. The installer records the control-plane hostname and starts the
+            daemon and Caddy. App hostnames and the control-plane hostname must all resolve to this
+            server before TLS can be issued.
+          </p>
 
+          <h2 className="display mt-16 text-3xl">Deploy a project</h2>
           <p className="mt-6 text-sm text-muted-foreground">
-            Create a <code className="font-mono text-foreground">hardvoxel.json</code> next to where
-            you run the command:
+            Keep a <code className="font-mono text-foreground">hardvoxel.json</code> in the project
+            repository:
           </p>
           <CodeBlock>{`{
-  "project": "hello",
+  "version": 1,
+  "project": "my-app",
   "services": {
     "web": {
-      "image": "nginx:1.27-alpine",
-      "ports": ["8080:80"]
+      "image": "ghcr.io/example/my-app:1.4.0",
+      "domain": "app.example.com",
+      "port": 3000,
+      "healthcheck": {
+        "path": "/health",
+        "interval": 5,
+        "timeout": 3,
+        "retries": 3
+      }
     }
   }
 }`}</CodeBlock>
-
-          <p className="mt-6 text-sm text-muted-foreground">Start it:</p>
-          <CodeBlock>{`node packages/cli/bin/hardvoxel.js up`}</CodeBlock>
+          <p className="mt-6 text-sm text-muted-foreground">From your laptop:</p>
+          <CodeBlock>{`hardvoxel login https://deploy.example.com
+hardvoxel up
+hardvoxel status`}</CodeBlock>
           <p className="mt-4 text-sm text-muted-foreground">
-            Open <span className="font-mono text-foreground">http://localhost:8080</span>.
+            Hardvoxel pulls the image, starts the container without a route, waits for the health
+            check, switches the Caddy route, drains the previous container, and then removes it. A
+            failed health check leaves the previous version serving.
           </p>
 
           <h2 className="display mt-16 text-3xl">Commands</h2>
           <dl className="mt-6 space-y-3 text-sm text-muted-foreground">
             {[
-              ["up", "Pull and start every service."],
-              ["down", "Remove the project's containers."],
-              ["status", "Show the project's containers."],
+              ["login <url>", "Store a server URL and token locally."],
+              ["up", "Apply hardvoxel.json and wait for the deployment."],
+              ["status", "Show the project and latest deployment."],
+              ["deployments", "List deployment snapshots."],
               ["logs <service>", "Follow one service's logs."],
-              ["help", "Show the command list."],
+              ["rollback <id>", "Deploy an older snapshot as the new current version."],
+              ["stop", "Stop the project's containers and keep its state."],
+              ["down", "Stop and remove the project's containers and network."],
+              ["secret set|list|rm", "Manage local project secrets on the server."],
+              ["admin token|audit|volume", "Manage tokens, audit events, and volumes."],
             ].map(([command, description]) => (
               <div
                 key={command}
@@ -97,7 +127,7 @@ bun install`}</CodeBlock>
 
           <h2 className="display mt-16 text-3xl">Configuration</h2>
           <div className="mt-6 overflow-x-auto">
-            <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[560px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-border">
                   {["Field", "Required", "Rules"].map((heading) => (
@@ -112,13 +142,19 @@ bun install`}</CodeBlock>
               </thead>
               <tbody className="text-muted-foreground">
                 {[
+                  ["version", "No", "Schema version; currently 1."],
                   ["project", "Yes", "Lowercase letters, digits, and dashes."],
                   ["services", "Yes", "At least one service."],
-                  ["image", "Yes", "Any image reference Docker can pull."],
-                  ["ports", "No", 'Strings like "8080:80".'],
+                  ["image", "Yes", "A prebuilt OCI image reference."],
+                  ["domain", "No", "App hostname served by Caddy with automatic TLS."],
+                  ["port", "With domain", "Container HTTP port for ingress."],
+                  ["ports", "No", 'Host binds such as "8080:80"; loopback by default.'],
                   ["env", "No", "Object of string, number, or boolean values."],
-                  ["volumes", "No", 'Strings like "./data:/data".'],
-                  ["restart", "No", "Docker restart policy; defaults to unless-stopped."],
+                  ["secrets", "No", "Project-scoped secret names mounted at /run/secrets."],
+                  ["volumes", "No", 'Named volumes such as "data:/data".'],
+                  ["healthcheck", "No", "HTTP path, port, interval, timeout, and retries."],
+                  ["resources", "No", "CPU and memory limits."],
+                  ["strategy", "No", "rolling or recreate; defaults by volume use."],
                 ].map(([field, required, rules]) => (
                   <tr key={field} className="border-b border-border">
                     <td className="py-3 pr-6 font-mono text-xs text-foreground">{field}</td>
@@ -130,20 +166,46 @@ bun install`}</CodeBlock>
             </table>
           </div>
 
+          <h2 className="display mt-16 text-3xl">Secrets</h2>
+          <p className="mt-6 text-sm text-muted-foreground">
+            Secrets are files on the server, not database rows. Set them locally on the server over
+            its admin socket:
+          </p>
+          <CodeBlock>{`sudo hardvoxel secret set db_password --project my-app
+sudo hardvoxel secret list --project my-app`}</CodeBlock>
+          <p className="mt-4 text-sm text-muted-foreground">
+            Reference a secret from the config. It is mounted read-only at{" "}
+            <code className="font-mono text-foreground">/run/secrets/db_password</code>:
+          </p>
+          <CodeBlock>{`"secrets": ["db_password"]
+"env_from_secrets": { "DB_PASSWORD": "db_password" }`}</CodeBlock>
+          <p className="mt-4 text-sm text-muted-foreground">
+            Existing containers keep their copy until they are redeployed. V1 has no secret
+            versioning; rollback resolves the current secret values.
+          </p>
+
+          <h2 className="display mt-16 text-3xl">Upgrades</h2>
+          <p className="mt-6 text-sm text-muted-foreground">
+            Rerun the installer with a pinned ref. It installs a new versioned release, backs up
+            SQLite, switches the current release, and restarts only the daemon. Caddy and the
+            application containers keep serving traffic.
+          </p>
+          <CodeBlock>{`curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+  sudo env HARDVOXEL_REF=v1.0.0 bash -s -- --upgrade`}</CodeBlock>
+          <p className="mt-4 text-sm text-muted-foreground">
+            If the new daemon does not become healthy, the installer switches back to the previous
+            release and restores the state backup. Use{" "}
+            <code className="font-mono text-foreground">--upgrade-binaries</code> to update Node.js
+            and Caddy too; that restarts Caddy and briefly interrupts ingress.
+          </p>
+
           <h2 className="display mt-16 text-3xl">What it does not do</h2>
           <ul className="mt-6 space-y-2 text-sm text-muted-foreground">
             <li>No builds. You build and push the image.</li>
-            <li>No Compose files, networks, dependencies, or health checks.</li>
-            <li>No domains or TLS. Put a reverse proxy in front if you need them.</li>
-            <li>No hosted service. The CLI runs on your host.</li>
-            <li>No multi-server pooling yet. The current CLI targets one Docker host.</li>
-          </ul>
-
-          <h2 className="display mt-16 text-3xl">Roadmap</h2>
-          <ul className="mt-6 space-y-2 text-sm text-muted-foreground">
-            <li>Now: single-host CLI with one config.</li>
-            <li>Next: init, health checks, start order, and networks.</li>
-            <li>Later: multi-server capacity pooling across machines.</li>
+            <li>No multi-server pooling yet. V1 targets one server.</li>
+            <li>No hosted service, account, or paid plan.</li>
+            <li>No Kubernetes or external ingress integration.</li>
+            <li>No automatic updates. Upgrades are an explicit operator action.</li>
           </ul>
 
           <p className="mt-12 text-sm text-muted-foreground">

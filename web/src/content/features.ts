@@ -2,7 +2,7 @@ export const featureFaq = [
   {
     question: "What does Hardvoxel do?",
     answer:
-      "It reads a hardvoxel.json file, pulls the images you specify, and runs them with ports, environment variables, and volumes on your Docker host.",
+      "It runs prebuilt OCI images on a Linux server you control. A local daemon deploys containers, checks their health, and routes domains through embedded Caddy with automatic TLS. A CLI talks to the daemon over HTTPS.",
   },
   {
     question: "Does it build container images?",
@@ -12,17 +12,17 @@ export const featureFaq = [
   {
     question: "Is it a Docker Compose replacement?",
     answer:
-      "No. The config is a small subset for prebuilt images. It does not implement Compose files, builds, networks, dependencies, or health checks.",
+      "No. It targets one server and does not build images, interpolate Compose files, or manage a cluster. It does support multiple services, health checks, named volumes, and project networks.",
   },
   {
     question: "Does it handle domains and TLS?",
     answer:
-      "No. Put Caddy, Traefik, or nginx in front of the published ports if you need domains and certificates.",
+      "Yes. Give a service a domain and Hardvoxel configures Caddy to obtain and renew its certificate automatically.",
   },
   {
     question: "Is it production-ready?",
     answer:
-      "It is alpha. The schema may change, and the CLI does not yet cover health checks, start order, or networking.",
+      "It is a v1 preview. The core deploy, rollback, secrets, and upgrade paths are tested, but fresh-server TLS and migration verification are still in progress. The schema may change before v1.",
   },
 ];
 

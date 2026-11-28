@@ -35,8 +35,8 @@ export function DeploySection() {
             Running.
           </h2>
           <p className="mt-6 max-w-md opacity-70">
-            Hardvoxel reads the config, pulls the exact image, and starts the container on your
-            Docker host. No build pipeline, no cluster, no hosted service.
+            Hardvoxel reads the config, pulls the exact image, waits for health, routes the domain,
+            and drains the old container. No build pipeline, no cluster, no hosted service.
           </p>
           <Link to="/docs" className="btn btn-on-dark btn-md mt-10">
             Read the docs
@@ -69,10 +69,6 @@ export function DeploySection() {
               <div className="break-all">
                 <span className="opacity-50">$ </span>
                 {cliExample.install}
-              </div>
-              <div>
-                <span className="opacity-50">$ </span>
-                cd hardvoxel
               </div>
               <div className="break-all">
                 <span className="opacity-50">$ </span>

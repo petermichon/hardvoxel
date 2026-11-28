@@ -7,12 +7,12 @@ export const homeFaq: HomeFaq[] = [
   {
     question: "What is Hardvoxel?",
     answer:
-      "Hardvoxel is an open-source CLI for deploying prebuilt OCI images to your own Docker host. A small JSON file describes the image, ports, environment, and volumes.",
+      "Hardvoxel is an open-source appliance for running prebuilt OCI images on a Linux server you control. A local daemon deploys containers, embedded Caddy handles domains and TLS, and a CLI talks to the daemon over HTTPS.",
   },
   {
     question: "Is this a hosting service?",
     answer:
-      "No. There is no managed cloud, account, or paid plan on this site. You run the CLI on a Docker host you control.",
+      "No. There is no managed cloud, account, or paid plan on this site. Hardvoxel runs on a server you control.",
   },
   {
     question: "Does it build images?",
@@ -27,7 +27,7 @@ export const homeFaq: HomeFaq[] = [
   {
     question: "Do I need Kubernetes?",
     answer:
-      "No. Hardvoxel talks to a local Docker Engine. There is no cluster, control plane, or YAML to operate.",
+      "No. Hardvoxel runs a local daemon and SQLite state on one server. There is no cluster or multi-server scheduler yet; pooling across machines is on the roadmap.",
   },
   {
     question: "What licence is it under?",

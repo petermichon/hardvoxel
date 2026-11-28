@@ -10,17 +10,17 @@ const aboutFaq = [
   {
     question: "What is Hardvoxel?",
     answer:
-      "Hardvoxel is an open-source CLI for running prebuilt OCI images on your own Docker host. It reads one config, pulls the image, and starts the container.",
+      "Hardvoxel is an open-source appliance for running prebuilt OCI images on a Linux server you control. It installs a local daemon, embedded Caddy for domains and TLS, and a CLI that deploys over HTTPS.",
   },
   {
     question: "Is it a hosting service?",
     answer:
-      "No. There is no managed cloud, account, or paid plan on this site. The CLI runs on a host you control.",
+      "No. There is no managed cloud, account, or paid plan on this site. Hardvoxel runs on a server you control.",
   },
   {
     question: "Is Hardvoxel a PaaS?",
     answer:
-      "No. There is no build pipeline, no Git integration, and no managed database. Hardvoxel runs prebuilt container images.",
+      "No. There is no build pipeline, Git integration, or managed database. Hardvoxel runs prebuilt container images and handles deploys, ingress, secrets, and rollback on one server.",
   },
   {
     question: "Who is behind Hardvoxel?",
@@ -43,7 +43,7 @@ export const Route = createFileRoute("/about")({
     ...pageHead({
       title: "About Hardvoxel | Open-source container deploys",
       description:
-        "Hardvoxel is a personal, non-commercial open-source project for running prebuilt Docker images on your own host, without a cluster.",
+        "Hardvoxel is a personal, non-commercial open-source project for running prebuilt Docker images on your own server, with HTTPS, embedded TLS, and rollback.",
       path: "/about",
     }),
     scripts: [
@@ -67,8 +67,9 @@ function AboutPage() {
             <span className="italic font-light">deploy prebuilt images.</span>
           </h1>
           <p className="mt-8 max-w-2xl text-base text-muted-foreground md:text-lg">
-            Hardvoxel is an open-source CLI for running prebuilt OCI images on a Docker host you
-            control. One config, one command, no cluster to operate.
+            Hardvoxel is an open-source appliance for running prebuilt OCI images on a Linux server
+            you control. One local daemon, embedded TLS, and a CLI that deploys over HTTPS. No
+            cluster to operate.
           </p>
           <div className="mt-10 flex flex-wrap items-center gap-4">
             <a href="/docs" className="btn btn-primary btn-md">
@@ -99,19 +100,19 @@ function AboutPage() {
               </p>
             </article>
             <article className="matte-card p-8">
-              <Boxes size={20} strokeWidth={1.5} className="opacity-60" />
-              <h3 className="display mt-6 text-3xl">Run.</h3>
+              <Globe size={20} strokeWidth={1.5} className="opacity-60" />
+              <h3 className="display mt-6 text-3xl">Route.</h3>
               <p className="mt-3 text-sm text-muted-foreground">
-                Start containers with ports, environment, volumes, and a restart policy from one
-                small config.
+                Give a service a domain. Embedded Caddy obtains TLS and routes public traffic to the
+                container.
               </p>
             </article>
             <article className="matte-card p-8">
-              <Globe size={20} strokeWidth={1.5} className="opacity-60" />
-              <h3 className="display mt-6 text-3xl">Serve.</h3>
+              <Boxes size={20} strokeWidth={1.5} className="opacity-60" />
+              <h3 className="display mt-6 text-3xl">Replace.</h3>
               <p className="mt-3 text-sm text-muted-foreground">
-                Publish a port and put your own reverse proxy in front. Hardvoxel stays out of the
-                network path.
+                A health-gated deploy keeps the old version serving until the new one is ready. Roll
+                back to a snapshot when needed.
               </p>
             </article>
           </div>
@@ -138,7 +139,7 @@ function AboutPage() {
               </li>
               <li className="flex items-start gap-3">
                 <Minus size={16} strokeWidth={2} className="mt-0.5 shrink-0 opacity-60" />
-                <span>No control plane, no cluster, no hosted service.</span>
+                <span>Local daemon, no hosted control plane, no cluster.</span>
               </li>
             </ul>
           </div>
@@ -162,7 +163,7 @@ function AboutPage() {
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-4">
                 <dt className="text-muted-foreground">Status</dt>
-                <dd>Alpha, open source</dd>
+                <dd>V1 preview, open source</dd>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-4">
                 <dt className="text-muted-foreground">Host</dt>
@@ -191,19 +192,20 @@ function AboutPage() {
           <div className="md:col-span-5">
             <h2 className="display text-5xl md:text-7xl">Roadmap.</h2>
             <p className="mt-6 max-w-md text-muted-foreground">
-              The current release runs containers on one Docker host. The larger goal is a simple
-              capacity layer across servers.
+              The current release is a single-server appliance. The larger goal is a simple capacity
+              layer across servers.
             </p>
           </div>
           <div className="md:col-span-7">
             <ul className="space-y-5 text-sm">
               <li className="border-b border-border pb-5">
-                <span className="font-medium text-foreground">Now.</span> Single-host CLI: one JSON
-                config, up, down, status, and logs.
+                <span className="font-medium text-foreground">Now.</span> Single-server appliance:
+                daemon, HTTPS API, embedded Caddy, health-gated deploys, secrets, rollback, and
+                in-place upgrades.
               </li>
               <li className="border-b border-border pb-5">
-                <span className="font-medium text-foreground">Next.</span> Init command, health
-                checks, start order, named networks, and reverse-proxy examples.
+                <span className="font-medium text-foreground">Next.</span> Fresh-server TLS and
+                migration verification, then the first tagged release.
               </li>
               <li>
                 <span className="font-medium text-foreground">Later.</span> Multi-server capacity

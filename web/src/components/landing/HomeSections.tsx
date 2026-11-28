@@ -5,16 +5,16 @@ import { homeFaq } from "@/content/home";
 
 const steps = [
   {
+    title: "Install once",
+    desc: "One script installs the daemon, pinned Node.js, embedded Caddy, and systemd units on a fresh Linux server.",
+  },
+  {
     title: "Write a config",
-    desc: "Describe the image, ports, environment, and volumes in one hardvoxel.json file.",
+    desc: "Describe images, domains, secrets, health checks, and volumes in one hardvoxel.json file.",
   },
   {
-    title: "Run one command",
-    desc: "Hardvoxel pulls the image and starts the container on the Docker host you control.",
-  },
-  {
-    title: "Keep the host",
-    desc: "There is no control plane to operate. The CLI exits; Docker keeps the container running.",
+    title: "Deploy over HTTPS",
+    desc: "Log in from your laptop and run up. Hardvoxel pulls, health-checks, routes, and drains the previous version.",
   },
 ];
 
@@ -31,8 +31,8 @@ export function HomeSteps() {
             </h2>
           </div>
           <p className="max-w-sm text-muted-foreground">
-            Build and push the image in your own pipeline. Hardvoxel handles the local deploy, then
-            gets out of the way.
+            Build and push the image in your own pipeline. Hardvoxel handles the HTTPS deploy,
+            health gate, routing, and rollback.
           </p>
         </div>
         <ol className="grid grid-cols-1 gap-6 md:grid-cols-3">

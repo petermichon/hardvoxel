@@ -1,8 +1,8 @@
 # Architecture
 
-Status: **v1 target.** The alpha CLI is the foundation. The config schema, daemon skeleton, runtime
-adapter, health-gated deploy pipeline, Caddy bootstrap/supervision templates, HTTPS CLI, and
-installer script are in place; real-host install and TLS verification are not.
+Status: **v1 preview.** The config schema, daemon, HTTPS CLI, embedded Caddy, secrets, rollback,
+in-place upgrades, and installer are implemented. Fresh-server install/TLS verification and the first
+tagged release are still pending.
 
 ## Product contract
 
@@ -64,7 +64,7 @@ daemon
 - Supports `--json` for scripts. The API is the stable interface, not CLI output.
 - `hardvoxel admin ...` runs over SSH against the local admin socket.
 - Keeps `up`, `down`, `status`, and `logs`, and adds `rollback`.
-- The alpha direct-to-Docker path remains available with `--local`.
+- The direct-to-Docker development path remains available with `--local`.
 - The HTTPS CLI implements `login`, `up`, `status`, `deployments`, `logs`, `down`, `rollback`,
   `secret`, `server`, and local admin commands.
 
@@ -460,8 +460,8 @@ upgrade has no application downtime. The control-plane API is unavailable for th
 
 ## Security
 
-- Public surface: SSH, 80, and 443. Application ports are not published publicly. A random
-  loopback port may be published for ingress and health checks.
+- Public surface: SSH, 80, 443, and any app port explicitly published on a public address. Ingress
+  and health ports are loopback by default; a random loopback port may be published for them.
 - The control plane is public on 443 with bearer-token auth. It is root-equivalent; treat every
   token as a root credential.
 - Tokens are high-entropy, hashed at rest, scoped, expiring, revocable, and shown once. Plaintext is

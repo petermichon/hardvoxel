@@ -15,7 +15,7 @@ export const Route = createFileRoute("/")({
     ...pageHead({
       title: "Container hosting for your own cloud | Hardvoxel",
       description:
-        "Open-source, self-hosted container hosting. Run prebuilt OCI images on your own Docker host with one small config. Multi-server pooling is on the roadmap.",
+        "Open-source, self-hosted container hosting. Run prebuilt OCI images on your own server with one config, HTTPS, and automatic TLS. Multi-server pooling is on the roadmap.",
       path: "/",
     }),
     scripts: [

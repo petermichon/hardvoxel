@@ -1,21 +1,22 @@
 export const pageMarkdown: Record<string, string> = {
   "/": `# Hardvoxel
 
-Hardvoxel is an open-source CLI for deploying prebuilt OCI images to your own Docker host. One JSON config, one command, no control plane.
+Hardvoxel is an open-source appliance for running prebuilt OCI images on a Linux server you control. One config, one command, HTTPS, and automatic TLS.
 
 ## What it does
 
-- Reads a hardvoxel.json file.
-- Pulls the image you specify.
-- Runs the container with ports, environment variables, volumes, and a restart policy.
-- Stops and inspects the project's containers with down, status, and logs.
+- Installs a local daemon, pinned Node.js, and embedded Caddy on one server.
+- Reads hardvoxel.json and deploys prebuilt images with domains, secrets, health checks, and volumes.
+- Pulls the image, starts it without a route, waits for health, switches the Caddy route, and drains the old container.
+- Keeps deployment snapshots and rolls back by creating a new current deployment.
+- Upgrades in place: a new versioned release, a SQLite backup, and a daemon-only restart.
 
 ## What it is not
 
-- Not a hosted service or a paid plan.
+- Not a hosted service, paid plan, or support contract.
 - Not a build pipeline. You build and push the image.
-- Not Kubernetes or a cluster control plane.
-- Not a reverse proxy. It does not terminate TLS.
+- Not Kubernetes or a multi-server scheduler. V1 targets one server.
+- Not a bring-your-own-proxy product. Caddy is the ingress.
 
 ## Links
 
@@ -25,55 +26,135 @@ Hardvoxel is an open-source CLI for deploying prebuilt OCI images to your own Do
 
   "/docs": `# Docs
 
-Hardvoxel is alpha. Run it from source and keep the Docker host you already have.
+Hardvoxel is a single-server appliance for prebuilt OCI images. Install the daemon and embedded Caddy once, then deploy over HTTPS from your project repository.
+
+V1 preview. The core deploy, rollback, secrets, and upgrade paths are tested. Fresh-server TLS and migration verification are still in progress.
 
 ## Requirements
 
-- Node.js 22 or newer
-- Docker Engine
-- git
+- A dedicated Linux server, amd64 or arm64.
+- Rootful Docker Engine or rootful Podman.
+- A control-plane DNS name, such as deploy.example.com.
+- Ports 80 and 443 reachable from the internet.
 
-## Quickstart
+The installer installs pinned Node.js and Caddy builds, verifies their checksums, and owns ports 80 and 443. Do not run another reverse proxy on the same host.
+
+## Install
+
+Point the control-plane hostname at the server, then run:
 
 ~~~sh
-git clone https://github.com/petermichon/hardvoxel.git
-cd hardvoxel
-bun install
+curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+  sudo bash -s -- --control-host deploy.example.com
 ~~~
 
-Create hardvoxel.json:
+Create the first token on the server:
+
+~~~sh
+sudo hardvoxel admin token create --name laptop
+~~~
+
+The token is shown once. The installer records the control-plane hostname and starts the daemon and Caddy. App hostnames and the control-plane hostname must all resolve to this server before TLS can be issued.
+
+## Deploy a project
+
+Keep a hardvoxel.json in the project repository:
 
 ~~~json
 {
-  "project": "hello",
+  "version": 1,
+  "project": "my-app",
   "services": {
     "web": {
-      "image": "nginx:1.27-alpine",
-      "ports": ["8080:80"]
+      "image": "ghcr.io/example/my-app:1.4.0",
+      "domain": "app.example.com",
+      "port": 3000,
+      "healthcheck": {
+        "path": "/health",
+        "interval": 5,
+        "timeout": 3,
+        "retries": 3
+      }
     }
   }
 }
 ~~~
 
-Start it:
+From your laptop:
 
 ~~~sh
-node packages/cli/bin/hardvoxel.js up
+hardvoxel login https://deploy.example.com
+hardvoxel up
+hardvoxel status
 ~~~
 
-Open http://localhost:8080.
+Hardvoxel pulls the image, starts the container without a route, waits for the health check, switches the Caddy route, drains the previous container, and then removes it. A failed health check leaves the previous version serving.
 
 ## Commands
 
-- up: pull and start every service.
-- down: remove the project's containers.
-- status: show the project's containers.
+- login <url>: store a server URL and token locally.
+- up: apply hardvoxel.json and wait for the deployment.
+- status: show the project and latest deployment.
+- deployments: list deployment snapshots.
 - logs <service>: follow one service's logs.
-- help: show the command list.
+- rollback <id>: deploy an older snapshot as the new current version.
+- stop: stop the project's containers and keep its state.
+- down: stop and remove the project's containers and network.
+- secret set|list|rm: manage local project secrets on the server.
+- admin token|audit|volume: manage tokens, audit events, and volumes.
 
-## Current limit
+## Configuration
 
-The CLI targets one Docker host. Multi-server capacity pooling is on the roadmap, not in the current release.
+- version: optional schema version, currently 1.
+- project: required; lowercase letters, digits, and dashes.
+- services: required; at least one service.
+- image: required; a prebuilt OCI image reference.
+- domain: optional app hostname served by Caddy with automatic TLS.
+- port: container HTTP port for ingress; required with domain.
+- ports: optional host binds such as "8080:80"; loopback by default.
+- env: optional object of string, number, or boolean values.
+- secrets: optional project-scoped secret names mounted at /run/secrets.
+- volumes: optional named volumes such as "data:/data".
+- healthcheck: optional HTTP path, port, interval, timeout, and retries.
+- resources: optional CPU and memory limits.
+- strategy: optional rolling or recreate; defaults by volume use.
+
+## Secrets
+
+Secrets are files on the server, not database rows. Set them locally on the server over its admin socket:
+
+~~~sh
+sudo hardvoxel secret set db_password --project my-app
+sudo hardvoxel secret list --project my-app
+~~~
+
+Reference a secret from the config. It is mounted read-only at /run/secrets/db_password:
+
+~~~json
+"secrets": ["db_password"]
+"env_from_secrets": { "DB_PASSWORD": "db_password" }
+~~~
+
+Existing containers keep their copy until they are redeployed. V1 has no secret versioning; rollback resolves the current secret values.
+
+## Upgrades
+
+Rerun the installer with a pinned ref. It installs a new versioned release, backs up SQLite, switches the current release, and restarts only the daemon. Caddy and the application containers keep serving traffic.
+
+~~~sh
+curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+  sudo env HARDVOXEL_REF=v1.0.0 bash -s -- --upgrade
+~~~
+
+If the new daemon does not become healthy, the installer switches back to the previous release and restores the state backup. Use --upgrade-binaries to update Node.js and Caddy too; that restarts Caddy and briefly interrupts ingress.
+
+## What it does not do
+
+- No builds. You build and push the image.
+- No multi-server pooling yet. V1 targets one server.
+- No hosted service, account, or paid plan.
+- No Kubernetes or external ingress integration.
+- No automatic updates. Upgrades are an explicit operator action.
 
 ## Links
 
@@ -87,10 +168,13 @@ Hardvoxel is small on purpose.
 
 - Open source: read it, run it, change it.
 - Prebuilt images: pull from Docker Hub, GHCR, or any OCI registry.
-- One config: image, ports, environment, volumes, and restart policy in hardvoxel.json.
-- No cluster: the CLI talks to a local Docker Engine.
+- One config: images, domains, secrets, health checks, and volumes in hardvoxel.json.
+- HTTPS control plane: a local daemon deploys over a bearer-token API.
+- Embedded ingress: Caddy owns 80/443 and obtains TLS certificates.
+- Safe replacement: health gate, route switch, drain, rollback, and in-place upgrades.
+- No cluster: one server, no scheduler to operate.
 
-It does not build images, manage a cluster, terminate TLS, or host your workload.
+It does not build images, manage a cluster, or host your workload.
 
 ## Links
 
@@ -100,15 +184,15 @@ It does not build images, manage a cluster, terminate TLS, or host your workload
 
   "/about": `# About Hardvoxel
 
-Hardvoxel is a personal, non-commercial open-source project for running prebuilt OCI images on a Docker host you control.
+Hardvoxel is a personal, non-commercial open-source project for running prebuilt OCI images on a Linux server you control.
 
 ## What it does
 
-It reads a config, pulls the image, and starts the container. There is no build step, no hosted service, and no control plane.
+It installs a local daemon and embedded Caddy. The daemon pulls images, deploys containers, checks health, switches routes, and keeps deployment snapshots. The CLI talks to the daemon over HTTPS.
 
 ## Project
 
-- Status: alpha, open source
+- Status: v1 preview, open source
 - Email: hello@hardvoxel.com
 - Hosting provider: OVH SAS, Roubaix, France
 
@@ -116,8 +200,8 @@ The publisher's identification details are on file with the host under Article 1
 
 ## Roadmap
 
-- Now: single-host CLI with one JSON config.
-- Next: init, health checks, start order, and networks.
+- Now: single-server appliance with HTTPS, TLS, secrets, rollback, and upgrades.
+- Next: fresh-server TLS and migration verification, then the first tagged release.
 - Later: multi-server capacity pooling across machines.
 
 ## Links
@@ -128,18 +212,33 @@ The publisher's identification details are on file with the host under Article 1
 
   "/security": `# Security
 
-Hardvoxel is a local CLI. It runs Docker commands on the host where you invoke it and does not expose a network service.
+Hardvoxel is a single-server appliance. A local daemon owns the container runtime, embedded Caddy owns ports 80 and 443, and the CLI talks to the daemon over HTTPS with a bearer token.
 
-## What the CLI touches
+## What runs on the server
 
-It reads hardvoxel.json, validates it, and calls the Docker CLI to pull images and run containers. It does not run a daemon, open a port, store credentials, or send data to a Hardvoxel server.
+- hardvoxel-daemon runs as root because it talks to Docker or Podman.
+- hardvoxel-caddy runs as an unprivileged user with only low-port binding.
+- SQLite stores deployment state, token hashes, and audit events.
+- App ingress and health checks use loopback-only ports by default; public ports are explicit.
+
+## Tokens and audit
+
+Tokens have the form hv_<id>_<secret>, are hashed at rest, scoped, expiring, revocable, and shown once. Failed authentication is rate-limited. Authentication failures, token changes, deployments, and volume deletion are audited. Token and secret management stay on the local admin socket.
+
+## Secrets
+
+Secret values are 0600 files under /var/lib/hardvoxel/secrets. Containers receive read-only 0400 copies at /run/secrets/<name>. Values are not stored in SQLite, deployment snapshots, or logs. Use full-disk encryption and keep backups encrypted.
 
 ## What you control
 
-- Images and registries
-- Ports, environment variables, volumes, and restart policy
-- The Docker daemon and the host
-- Secrets, backups, and updates
+- Images and registries.
+- Domains, DNS, firewall rules, and certificates.
+- The container runtime, host, and network.
+- Secrets, backups, upgrades, and the rollback window.
+
+## Docker is your boundary
+
+Container isolation, image trust, and host hardening are Docker and operating-system concerns. The daemon has the effective privileges of the Docker socket.
 
 ## Report a vulnerability
 

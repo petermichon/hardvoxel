@@ -16,23 +16,22 @@ export const tickerItems = [
 ];
 
 export const cliExample = {
-  install: "git clone https://github.com/petermichon/hardvoxel.git",
-  deploy: "node packages/cli/bin/hardvoxel.js up",
+  install: "hardvoxel login https://deploy.example.com",
+  deploy: "hardvoxel up",
   steps: [
     { label: "pulling image", status: "done" },
-    { label: "starting container", status: "done" },
-    { label: "done", status: "ok" },
+    { label: "health check", status: "passed" },
+    { label: "route switched", status: "done" },
   ],
-  url: "http://localhost:8080",
-  meta: "1 container running",
+  url: "https://app.example.com",
+  meta: "TLS active · 1 container running",
 } as const;
 
 export const cliCommands = `$ ${cliExample.install}
-$ cd hardvoxel
 $ ${cliExample.deploy}
   - pulling image............. done
-  - starting container........ done
-  - done
+  - health check.............. passed
+  - route switched............ done
 
   ✓ live at  ${cliExample.url}
      ${cliExample.meta}`;
@@ -46,7 +45,7 @@ export type LandingFeature = {
 export const features: LandingFeature[] = [
   {
     title: "Open source",
-    desc: "The CLI and config format are open. Read the code, run it locally, and change what you need.",
+    desc: "The daemon, CLI, and Caddy integration are open. Read the code, run it on your server, and change what you need.",
     icon: Code2,
   },
   {
@@ -55,8 +54,8 @@ export const features: LandingFeature[] = [
     icon: Container,
   },
   {
-    title: "One small config",
-    desc: "A single hardvoxel.json describes the image, ports, environment, and volumes. One command starts it.",
+    title: "One server, one config",
+    desc: "A single hardvoxel.json describes images, domains, secrets, health checks, and volumes. One command deploys it over HTTPS.",
     icon: FileJson,
   },
 ];

@@ -10,11 +10,12 @@ and discussions.
 
 ## Current state
 
-The alpha CLI can pull and run prebuilt images on one Docker host. It is the foundation, not the
-v1 product.
+The CLI can pull and run prebuilt images directly on one Docker host. The single-server appliance
+adds the daemon, HTTPS control plane, embedded Caddy, secrets, rollback, and in-place upgrades.
+Multi-server pooling is later.
 
-The target architecture is in [ARCHITECTURE.md](ARCHITECTURE.md): a single-server appliance with a
-local daemon and an embedded Caddy ingress.
+The architecture is described in [ARCHITECTURE.md](ARCHITECTURE.md): a single-server appliance with
+a local daemon and an embedded Caddy ingress.
 
 ## v1: single-server platform
 
@@ -49,7 +50,8 @@ local daemon and an embedded Caddy ingress.
 - [x] In-place upgrades: versioned releases, state backup, daemon-only restart, and rollback.
 - [ ] Fresh-server installer verification with real DNS and TLS.
 - [ ] Migration from the alpha `hardvoxel.json` workflow.
-- [ ] Docs and the first tagged release.
+- [x] Docs and site content for the v1 preview.
+- [ ] First tagged release.
 
 ## v1.x
 
