@@ -58,6 +58,7 @@ Options:
 Environment:
   HARDVOXEL_REF           Git ref to install when not running from a checkout
                           (default: main; pin a tag for production)
+  HARDVOXEL_SHA256        Optional SHA-256 of the downloaded source archive
 EOF
 }
 
@@ -360,6 +361,10 @@ fetch_source() {
     log "Downloading Hardvoxel (${ref})"
     local archive="${TMP}/hardvoxel.tar.gz"
     download "https://github.com/petermichon/hardvoxel/archive/${ref}.tar.gz" "$archive"
+    if [[ -n "${HARDVOXEL_SHA256:-}" ]]; then
+      printf '%s  %s\n' "$HARDVOXEL_SHA256" "$archive" | sha256sum -c - >/dev/null ||
+        die "source archive checksum did not match"
+    fi
     rm -rf "${TMP}/hardvoxel"
     mkdir -p "${TMP}/hardvoxel"
     tar -xzf "$archive" -C "${TMP}/hardvoxel" --strip-components=1
@@ -477,6 +482,38 @@ write_env() {
 
   printf 'HARDVOXEL_DOCKER=%s\n' "$RUNTIME" >"${CONFIG_DIR}/daemon.env"
   chmod 0644 "${CONFIG_DIR}/daemon.env"
+}
+
+write_control_host() {
+  if [[ -n "$CONTROL_HOST" ]]; then
+    printf '%s\n' "$CONTROL_HOST" >"${CONFIG_DIR}/control-host"
+    chmod 0644 "${CONFIG_DIR}/control-host"
+    return
+  fi
+
+  if [[ ! -f "${CONFIG_DIR}/control-host" && -f "${CONFIG_DIR}/caddy.json" ]]; then
+    CONTROL_HOST="$(
+      "${NODE_DIR}/bin/node" -e '
+const fs = require("node:fs");
+const config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const routes = config.apps?.http?.servers?.srv0?.routes ?? [];
+const control = routes.find((route) => route["@id"] === "hardvoxel-control");
+const host = control?.match?.[0]?.host?.[0];
+if (host) process.stdout.write(host);
+' "${CONFIG_DIR}/caddy.json" 2>/dev/null || true
+    )"
+
+    if [[ -n "$CONTROL_HOST" ]]; then
+      printf '%s\n' "$CONTROL_HOST" >"${CONFIG_DIR}/control-host"
+      chmod 0644 "${CONFIG_DIR}/control-host"
+      log "Recorded control-plane hostname ${CONTROL_HOST}"
+      return
+    fi
+  fi
+
+  if [[ ! -f "${CONFIG_DIR}/control-host" ]]; then
+    warn "control-plane hostname is unknown; app domains will not be checked against it"
+  fi
 }
 
 render_caddy() {
@@ -687,6 +724,7 @@ upgrade_hardvoxel() {
   install_wrappers
   install_units
   write_env
+  write_control_host
   switch_release "$RELEASE_DIR"
 
   if start_services; then
@@ -828,6 +866,7 @@ main() {
   install_wrappers
   install_units
   write_env
+  write_control_host
   render_caddy
   if ! start_services; then
     die "services did not start; inspect journalctl -u hardvoxel-daemon"

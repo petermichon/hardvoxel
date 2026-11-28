@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { resolve } from "node:path";
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const SECRET_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const DOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const PORT_RE = /^(\d{1,5}):(\d{1,5})(?:\/(?:tcp|udp))?$/;
+const PORT_RE = /^(?:(\[[^\]]+\]|[^:]+):)?(\d{1,5}):(\d{1,5})(?:\/(?:tcp|udp))?$/;
 const MEMORY_RE = /^\d+(?:\.\d+)?[kmg]?$/i;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RESTART_POLICIES = new Set(["no", "always", "unless-stopped", "on-failure"]);
@@ -66,10 +67,18 @@ function parsePort(value, source, label) {
   }
   const match = PORT_RE.exec(value);
   if (!match) {
-    fail(source, `${label} must look like "8080:80"`);
+    fail(source, `${label} must look like "8080:80" or "127.0.0.1:8080:80"`);
   }
-  const host = Number(match[1]);
-  const container = Number(match[2]);
+
+  if (match[1]) {
+    const host = match[1].startsWith("[") ? match[1].slice(1, -1) : match[1];
+    if (isIP(host) === 0) {
+      fail(source, `${label} host must be an IP address`);
+    }
+  }
+
+  const host = Number(match[2]);
+  const container = Number(match[3]);
   if (host < 1 || host > 65535 || container < 1 || container > 65535) {
     fail(source, `${label} port must be between 1 and 65535`);
   }
@@ -253,6 +262,9 @@ function parseService(raw, source, name, options = {}) {
   const domain = parseDomain(raw.domain, source, `${label}.domain`);
   const port = parseContainerPort(raw.port, source, `${label}.port`);
 
+  if (options.controlHost && domain === options.controlHost) {
+    fail(source, `${label}.domain cannot be the control-plane hostname`);
+  }
   if (domain && port === null) {
     fail(source, `${label}.port is required when domain is set`);
   }

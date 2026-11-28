@@ -45,6 +45,7 @@ test("installer supports versioned releases and in-place upgrades", () => {
   expect(script).toContain("VACUUM INTO");
   expect(script).toContain("restore_state");
   expect(script).toContain("switch_release");
+  expect(script).toContain("HARDVOXEL_SHA256");
 });
 
 test("release helpers create, migrate, and switch releases", () => {
@@ -126,6 +127,27 @@ process.stdout.write(row?.value ?? "");
 db.close();
 JS
 test "$("$NODE_DIR/bin/node" "$2/check.mjs" "$STATE_DIR/state.db")" = "kept"
+
+CONFIG_DIR="$2/config"
+mkdir -p "$CONFIG_DIR"
+cat >"$CONFIG_DIR/caddy.json" <<'JSON'
+{
+  "apps": {
+    "http": {
+      "servers": {
+        "srv0": {
+          "routes": [
+            { "@id": "hardvoxel-control", "match": [{ "host": ["deploy.example.com"] }] }
+          ]
+        }
+      }
+    }
+  }
+}
+JSON
+CONTROL_HOST=""
+write_control_host
+test "$(cat "$CONFIG_DIR/control-host")" = "deploy.example.com"
 `;
 
     const result = spawnSync("bash", ["-c", testScript, "bash", root, dir], {

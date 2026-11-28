@@ -320,11 +320,17 @@ export function createDeployer(options) {
             const info = await runtime.inspect(item.id);
             const hostPort = publishedPort(info, service.port);
             if (!hostPort) throw new DeployError(`no loopback port found for ${item.name}`);
-            overrides.set(`${project}/${item.serviceName}`, `127.0.0.1:${hostPort}`);
+            overrides.set(`${project}/${item.serviceName}`, {
+              host: service.domain,
+              upstream: `127.0.0.1:${hostPort}`,
+            });
           }
 
           await withRouteLock(async () => {
-            const routes = await collectRoutes(overrides);
+            const routes = await collectRoutes({
+              projectSpecs: new Map([[project, spec]]),
+              overrides,
+            });
             await ingress.setRoutes(routes);
           });
         }
@@ -392,21 +398,25 @@ export function createDeployer(options) {
     return !deployment || deployment.status === "succeeded";
   }
 
-  async function collectRoutes(overrides = new Map()) {
+  async function collectRoutes({ projectSpecs = new Map(), overrides = new Map() } = {}) {
     const routes = [];
 
     for (const record of state.listProjects()) {
+      const spec =
+        projectSpecs.get(record.project) ?? state.latestSucceededDeployment(record.project)?.spec;
+      if (!spec) continue;
+
       const containers = (await runtime.listContainers(record.project)).filter(
         containerIsRoutable,
       );
       const byService = newestByService(containers);
 
-      for (const [serviceName, service] of Object.entries(record.spec.services)) {
+      for (const [serviceName, service] of Object.entries(spec.services)) {
         if (!service.domain) continue;
 
         const override = overrides.get(`${record.project}/${serviceName}`);
         if (override) {
-          routes.push({ host: service.domain, upstream: override });
+          routes.push(override);
           continue;
         }
 

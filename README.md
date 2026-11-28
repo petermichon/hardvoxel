@@ -86,6 +86,8 @@ curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.
   sudo env HARDVOXEL_REF=v1.0.0 bash -s -- --control-host deploy.example.com
 ```
 
+Set `HARDVOXEL_SHA256` to the archive checksum for a fully pinned download.
+
 To upgrade an existing install, rerun the installer with `--upgrade`:
 
 ```bash

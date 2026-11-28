@@ -55,8 +55,45 @@ CREATE INDEX IF NOT EXISTS audit_created
   ON audit(created_at DESC);
 `;
 
+const SCHEMA_VERSION = 2;
+
 function hashSpec(spec) {
   return createHash("sha256").update(JSON.stringify(spec)).digest("hex");
+}
+
+function hasColumn(db, table, column) {
+  return db
+    .prepare(`PRAGMA table_info(${table})`)
+    .all()
+    .some((entry) => entry.name === column);
+}
+
+function migrate(db) {
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+  const current = row ? Number(row.value) : 0;
+
+  if (!Number.isInteger(current) || current < 0) {
+    throw new Error("state database has an invalid schema version");
+  }
+  if (current > SCHEMA_VERSION) {
+    throw new Error(
+      `state database schema ${current} is newer than this release (${SCHEMA_VERSION})`,
+    );
+  }
+
+  if (current < 2) {
+    if (!hasColumn(db, "deployments", "image_digests_json")) {
+      db.exec("ALTER TABLE deployments ADD COLUMN image_digests_json TEXT");
+    }
+    if (!hasColumn(db, "projects", "stopped_at")) {
+      db.exec("ALTER TABLE projects ADD COLUMN stopped_at TEXT");
+    }
+  }
+
+  db.prepare(
+    `INSERT INTO meta (key, value) VALUES ('schema_version', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  ).run(String(SCHEMA_VERSION));
 }
 
 export class StateStore {
@@ -67,19 +104,12 @@ export class StateStore {
     this.db.exec("PRAGMA busy_timeout = 5000;");
     this.db.exec(SCHEMA);
 
-    const columns = this.db.prepare("PRAGMA table_info(deployments)").all();
-    if (!columns.some((column) => column.name === "image_digests_json")) {
-      this.db.exec("ALTER TABLE deployments ADD COLUMN image_digests_json TEXT");
+    try {
+      migrate(this.db);
+    } catch (error) {
+      this.db.close();
+      throw error;
     }
-
-    const projectColumns = this.db.prepare("PRAGMA table_info(projects)").all();
-    if (!projectColumns.some((column) => column.name === "stopped_at")) {
-      this.db.exec("ALTER TABLE projects ADD COLUMN stopped_at TEXT");
-    }
-
-    this.db
-      .prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)")
-      .run("schema_version", "1");
   }
 
   close() {
@@ -175,6 +205,28 @@ export class StateStore {
          FROM deployments WHERE id = ?`,
       )
       .get(id);
+    if (!row) return null;
+    return {
+      id: row.id,
+      project: row.project,
+      spec: JSON.parse(row.spec_json),
+      image_digests: row.image_digests_json ? JSON.parse(row.image_digests_json) : null,
+      status: row.status,
+      created_at: row.created_at,
+      finished_at: row.finished_at,
+      error: row.error,
+    };
+  }
+
+  latestSucceededDeployment(project) {
+    const row = this.db
+      .prepare(
+        `SELECT id, project, spec_json, image_digests_json, status, created_at, finished_at, error
+         FROM deployments
+         WHERE project = ? AND status = 'succeeded'
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(project);
     if (!row) return null;
     return {
       id: row.id,
@@ -331,5 +383,22 @@ export class StateStore {
          FROM audit ORDER BY id DESC LIMIT ?`,
       )
       .all(count);
+  }
+
+  pruneAudit({ keep = 10_000, maxAgeDays = 90, now = Date.now() } = {}) {
+    const cutoff = new Date(now - maxAgeDays * 86_400_000).toISOString();
+    this.db.prepare("DELETE FROM audit WHERE created_at < ?").run(cutoff);
+
+    const { count } = this.db.prepare("SELECT COUNT(*) AS count FROM audit").get();
+    const excess = count - keep;
+    if (excess <= 0) return;
+
+    this.db
+      .prepare(
+        `DELETE FROM audit WHERE id IN (
+           SELECT id FROM audit ORDER BY id ASC LIMIT ?
+         )`,
+      )
+      .run(excess);
   }
 }

@@ -100,6 +100,7 @@ beforeEach(async () => {
     statePath: join(dir, "state.db"),
     adminSocket: join(dir, "admin.sock"),
     secretRoot: join(dir, "secrets"),
+    controlHost: "deploy.example.com",
     apiHost: "127.0.0.1",
     apiPort: 0,
     deployer: fakeDeployer(),
@@ -201,6 +202,20 @@ describe("daemon skeleton", () => {
       body: { ...spec, project: "other-app" },
     });
     expect(response.status).toBe(400);
+  });
+
+  test("rejects an app domain that equals the control-plane host", async () => {
+    const token = await createToken();
+    const response = await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
+      token,
+      body: {
+        ...spec,
+        services: { web: { ...spec.services.web, domain: "deploy.example.com" } },
+      },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/control-plane hostname/);
   });
 
   test("rate limits repeated invalid tokens", async () => {
@@ -428,6 +443,7 @@ describe("daemon skeleton", () => {
       statePath: join(dir, "state.db"),
       adminSocket: join(dir, "admin.sock"),
       secretRoot: join(dir, "secrets"),
+      controlHost: "deploy.example.com",
       apiHost: "127.0.0.1",
       apiPort: 0,
       deployer: fakeDeployer(),

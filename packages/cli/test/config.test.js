@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { buildRunArgs, containerName } from "../src/commands.js";
-import { parseConfig } from "../src/config.js";
+import { parseConfig, validateConfig } from "../src/config.js";
 
 const valid = {
   project: "my-app",
@@ -50,6 +50,32 @@ describe("parseConfig", () => {
       services: { web: { image: "nginx", ports: ["80"] } },
     };
     expect(() => parseConfig(JSON.stringify(config))).toThrow(/must look like/);
+  });
+
+  test("accepts an explicit host address on a published port", () => {
+    const config = {
+      project: "my-app",
+      services: {
+        web: {
+          image: "nginx",
+          ports: ["127.0.0.1:8080:80", "0.0.0.0:8443:443", "[::1]:9000:9000"],
+        },
+      },
+    };
+
+    expect(parseConfig(JSON.stringify(config)).services.web.ports).toEqual([
+      "127.0.0.1:8080:80",
+      "0.0.0.0:8443:443",
+      "[::1]:9000:9000",
+    ]);
+  });
+
+  test("rejects a hostname instead of an IP address", () => {
+    const config = {
+      project: "my-app",
+      services: { web: { image: "nginx", ports: ["localhost:8080:80"] } },
+    };
+    expect(() => parseConfig(JSON.stringify(config))).toThrow(/host must be an IP address/);
   });
 
   test("rejects an unsupported restart policy", () => {
@@ -163,6 +189,18 @@ describe("v1 config fields", () => {
       services: { web: { image: "nginx", domain: "App Example", port: 80 } },
     };
     expect(() => parseConfig(JSON.stringify(config))).toThrow(/lowercase hostname/);
+  });
+
+  test("rejects the control-plane hostname as an app domain", () => {
+    const config = {
+      version: 1,
+      project: "my-app",
+      services: { web: { image: "nginx", domain: "deploy.example.com", port: 80 } },
+    };
+
+    expect(() =>
+      validateConfig(config, "config", { controlHost: "deploy.example.com" }),
+    ).toThrow(/control-plane hostname/);
   });
 
   test("rejects duplicate secrets", () => {

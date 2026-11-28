@@ -120,7 +120,8 @@ imageDigest(image)
 
 - An Engine API adapter can be added later behind the same interface for high-frequency events,
   remote engines, or a multi-server agent.
-- One Docker network per project. Caddy is attached to each project network it serves.
+- One Docker network per project for service-to-service traffic. Caddy does not join project
+  networks; it reaches services through their loopback-published ports.
 - Containers get stable aliases such as `hv-<project>-<service>`.
 - HTTP services do not publish public host ports. They publish a random `127.0.0.1` port for
   ingress and health checks. It is loopback-only and is the only host-port exception for HTTP
@@ -234,7 +235,8 @@ Secret values are files, not database rows. The public API only sees names.
 ### Storage
 
 - `/var/lib/hardvoxel/secrets/<project>/<name>`: mode `0600`, owner `root:hardvoxel`.
-- SQLite stores metadata only: name, created, and updated. Usage is derived from the spec.
+- SQLite does not store secret names or values. The secret directory is the source for names and
+  modification times; usage is derived from the spec.
 - Values never appear in the spec, state database, logs, `status` output, or deployment snapshots.
 - Secrets are project-scoped. A service cannot reference another project's secret.
 
@@ -469,10 +471,12 @@ upgrade has no application downtime. The control-plane API is unavailable for th
   `install.sh --upgrade`; there is no auto-update channel.
 - A leaked `deploy` token cannot mint new tokens, read the audit log, or delete volumes through the
   API.
-- The control-plane hostname is separate from every app hostname.
+- The control-plane hostname is separate from every app hostname. The installer records it in
+  `/etc/hardvoxel/control-host`, and the daemon rejects an app domain that matches it.
 - Caddy's admin endpoint binds to `/run/hardvoxel-caddy/admin.sock`, owned by the `hardvoxel` user
   and group.
-- The daemon admin socket uses peer credentials; only root and the `hardvoxel` group can use it.
+- The daemon admin socket uses filesystem permissions (`0660`, root and the `hardvoxel` group); only
+  root and that group can use it.
 - Caddy never receives the Docker socket. Only the daemon does.
 - The CLI runs unprivileged and talks to the daemon over HTTPS or the admin socket.
 - The daemon has the effective privileges of the Docker socket. This is documented, not hidden.

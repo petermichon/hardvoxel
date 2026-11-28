@@ -327,7 +327,7 @@ async function handleAdmin(req, res, parts, state, secretStore) {
   throw new HttpError(404, "not found");
 }
 
-async function handleApi(req, res, parts, state, deployer, runtime, limiter) {
+async function handleApi(req, res, parts, state, deployer, runtime, limiter, controlHost) {
   const auth = (scope) => requireToken(req, state, scope, limiter);
   if (
     req.method === "POST" &&
@@ -342,7 +342,7 @@ async function handleApi(req, res, parts, state, deployer, runtime, limiter) {
 
     let spec;
     try {
-      spec = validateConfig(body, "request body", { mode: "daemon" });
+      spec = validateConfig(body, "request body", { mode: "daemon", controlHost });
     } catch (error) {
       throw new HttpError(400, error.message);
     }
@@ -593,6 +593,7 @@ export function createHandler({
   deployer,
   runtime,
   secretRoot = "/var/lib/hardvoxel/secrets",
+  controlHost = null,
 }) {
   const limiter = createAuthLimiter();
   const secretStore = createSecretStore(secretRoot);
@@ -612,7 +613,7 @@ export function createHandler({
       }
 
       if (admin) return await handleAdmin(req, res, parts, state, secretStore);
-      return await handleApi(req, res, parts, state, deployer, runtime, limiter);
+      return await handleApi(req, res, parts, state, deployer, runtime, limiter, controlHost);
     } catch (error) {
       if (error instanceof HttpError) {
         const headers = error.status === 401 ? { "www-authenticate": "Bearer" } : {};

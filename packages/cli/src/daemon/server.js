@@ -15,6 +15,14 @@ const pkg = JSON.parse(
 
 export const VERSION = pkg.version;
 
+function readControlHost() {
+  try {
+    return readFileSync("/etc/hardvoxel/control-host", "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 function listen(server, target, host) {
   return new Promise((resolve, reject) => {
     const onError = (error) => {
@@ -57,6 +65,7 @@ export async function createDaemon(options = {}) {
   const adminSocket = options.adminSocket ?? "/run/hardvoxel/admin.sock";
   const reconcileIntervalMs = options.reconcileIntervalMs ?? 0;
   const secretRoot = options.secretRoot ?? "/var/lib/hardvoxel/secrets";
+  const controlHost = options.controlHost ?? readControlHost();
   const version = options.version ?? VERSION;
 
   const state = new StateStore(statePath);
@@ -83,10 +92,26 @@ export async function createDaemon(options = {}) {
     });
 
   const apiServer = createServer(
-    createHandler({ state, version, admin: false, deployer, runtime, secretRoot }),
+    createHandler({
+      state,
+      version,
+      admin: false,
+      deployer,
+      runtime,
+      secretRoot,
+      controlHost,
+    }),
   );
   const adminServer = createServer(
-    createHandler({ state, version, admin: true, deployer, runtime, secretRoot }),
+    createHandler({
+      state,
+      version,
+      admin: true,
+      deployer,
+      runtime,
+      secretRoot,
+      controlHost,
+    }),
   );
 
   let closed = false;
@@ -95,6 +120,11 @@ export async function createDaemon(options = {}) {
   async function start() {
     try {
       state.markInterruptedDeployments();
+      try {
+        state.pruneAudit();
+      } catch (error) {
+        console.warn(`hardvoxel-daemon: audit prune failed: ${error.message}`);
+      }
 
       if (typeof deployer.reconcile === "function") {
         try {

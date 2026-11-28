@@ -369,7 +369,8 @@ describe("deployer", () => {
     const ingress = fakeIngress();
     const deployer = makeDeployer(runtime, ingress);
 
-    state.applyProject("my-app", spec);
+    const deployment = state.applyProject("my-app", spec);
+    state.updateDeployment(deployment.id, "succeeded");
     await deployer.stop("my-app");
 
     expect(runtime.events).toContainEqual(["stop", "old-id"]);
@@ -393,7 +394,8 @@ describe("deployer", () => {
     const ingress = fakeIngress();
     const deployer = makeDeployer(runtime, ingress);
 
-    state.applyProject("my-app", spec);
+    const deployment = state.applyProject("my-app", spec);
+    state.updateDeployment(deployment.id, "succeeded");
     await deployer.down("my-app");
 
     expect(runtime.events).toContainEqual(["stop", "old-id"]);
@@ -431,11 +433,53 @@ describe("deployer", () => {
     const ingress = fakeIngress();
     const deployer = makeDeployer(runtime, ingress);
 
-    state.applyProject("my-app", spec);
+    const deployment = state.applyProject("my-app", spec);
+    state.updateDeployment(deployment.id, "succeeded");
     await deployer.reconcile();
 
     expect(ingress.events).toEqual([
       ["routes", [{ host: "app.example.com", upstream: "127.0.0.1:18080" }]],
+    ]);
+  });
+
+  test("uses the last successful spec after a failed deploy", async () => {
+    const oldSpec = {
+      ...spec,
+      services: {
+        web: { ...spec.services.web, domain: "old.example.com" },
+      },
+    };
+    const succeeded = state.applyProject("my-app", oldSpec);
+    state.updateDeployment(succeeded.id, "succeeded");
+
+    const failed = state.applyProject("my-app", {
+      ...spec,
+      services: {
+        web: { ...spec.services.web, domain: "new.example.com" },
+      },
+    });
+    state.updateDeployment(failed.id, "failed", "image did not start");
+
+    const runtime = fakeRuntime({
+      containers: [
+        {
+          Id: "old-id",
+          Created: "2026-01-01T00:00:00Z",
+          State: { Running: true },
+          Config: { Labels: { "hardvoxel.service": "web" } },
+          NetworkSettings: {
+            Ports: { "80/tcp": [{ HostIp: "127.0.0.1", HostPort: "18080" }] },
+          },
+        },
+      ],
+    });
+    const ingress = fakeIngress();
+    const deployer = makeDeployer(runtime, ingress);
+
+    await deployer.reconcile();
+
+    expect(ingress.events).toEqual([
+      ["routes", [{ host: "old.example.com", upstream: "127.0.0.1:18080" }]],
     ]);
   });
 });
