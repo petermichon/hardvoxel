@@ -186,7 +186,7 @@ The HTTPS API uses opaque bearer tokens. V1 has no user accounts or sessions.
 - `read` — status, deployments, logs.
 
 Admin operations are not on the HTTPS API. They run over SSH against the local admin socket:
-token create/list/revoke/rotate, audit, upgrade, and volume deletion.
+token create/list/revoke/rotate, audit, and volume deletion.
 
 There is no `admin` API scope. Following OWASP's management-endpoint guidance, the management
 surface stays off the public internet.
@@ -430,6 +430,28 @@ daemon's lifetime.
 - Certificates and ACME state live in `/var/lib/hardvoxel-caddy`.
 - HTTP redirects to HTTPS by default.
 
+## Updates
+
+The installer is also the updater. There is no auto-update.
+
+- The installer detects an existing install and runs an upgrade instead of a reinstall.
+- Releases live in `/opt/hardvoxel/releases/<version>-<timestamp>`; `/opt/hardvoxel/current` is an
+  atomic symlink. The CLI and daemon wrappers resolve through `current`.
+- An upgrade stops only the daemon. Caddy, certificates, containers, networks, secrets, and volumes
+  keep running.
+- Before switching, the installer backs up SQLite with `VACUUM INTO`.
+- It switches `current`, restarts the daemon, and waits for `/v1/health`.
+- On failure it switches back to the previous release, restores the database backup, and restarts
+  the old daemon.
+- Caddy and Node.js stay at their pinned versions unless `--upgrade-binaries` is explicit. That
+  path restarts Caddy and briefly interrupts ingress.
+- The installer keeps the last five releases. It never removes the current one.
+- The state database schema is upgraded by the daemon on startup. The pre-upgrade backup is the
+  rollback boundary.
+
+Application traffic is served by Caddy and the running containers during an upgrade, so a normal
+upgrade has no application downtime. The control-plane API is unavailable for the daemon restart.
+
 ## Security
 
 - Public surface: SSH, 80, and 443. Application ports are not published publicly. A random
@@ -443,7 +465,8 @@ daemon's lifetime.
   work; API scopes do not change that.
 - V1 has no user accounts, passwords, or sessions.
 - SSH is the break-glass path for install, upgrade, token recovery, and host-level work. It
-  inherits the host's SSH authentication, including MFA if configured.
+  inherits the host's SSH authentication, including MFA if configured. Upgrades use
+  `install.sh --upgrade`; there is no auto-update channel.
 - A leaked `deploy` token cannot mint new tokens, read the audit log, or delete volumes through the
   API.
 - The control-plane hostname is separate from every app hostname.

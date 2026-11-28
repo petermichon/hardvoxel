@@ -35,12 +35,15 @@
 - [x] Token rotation (`admin token rotate`) and expiry warnings.
 - [x] Graceful shutdown drains in-flight deployments before closing state.
 - [x] Global Caddy route assembly keeps other projects online during a deploy.
+- [x] In-place upgrades: versioned releases, SQLite backup, `current` symlink, daemon-only restart,
+      and automatic rollback.
 - [ ] Admin volume deletion.
 - [ ] Installer warns if full-disk encryption is not detected.
 - [ ] Remote `hardvoxel admin` over SSH verification.
 - [x] Deployment snapshots and rollback: a new current deployment from an older snapshot.
 - [x] Deployment retention and pruning: 10 deployments / 30 days.
 - [ ] Fresh-server installer verification.
+- [ ] Verify an upgrade from the previous release with live application traffic.
 - [ ] Tests: unit, CLI config/auth/streaming, Caddy config rendering, auth scopes, expiry, revocation,
       secret permissions, missing secrets, env fallback, rotation, rollback creates a new deployment,
       and an integration pass with Podman.

@@ -44,6 +44,7 @@ local daemon and an embedded Caddy ingress.
 - [x] Deployment retention and pruning.
 - [x] Published ports default to loopback.
 - [x] Installer script: pinned Node/Caddy, systemd units, Caddy bootstrap, and service checks.
+- [x] In-place upgrades: versioned releases, state backup, daemon-only restart, and rollback.
 - [ ] Fresh-server installer verification with real DNS and TLS.
 - [ ] Migration from the alpha `hardvoxel.json` workflow.
 - [ ] Docs and the first tagged release.

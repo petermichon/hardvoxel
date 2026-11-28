@@ -86,11 +86,24 @@ curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.
   sudo env HARDVOXEL_REF=v1.0.0 bash -s -- --control-host deploy.example.com
 ```
 
+To upgrade an existing install, rerun the installer with `--upgrade`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+  sudo env HARDVOXEL_REF=v1.1.0 bash -s -- --upgrade
+```
+
+An upgrade installs a new versioned release under `/opt/hardvoxel/releases`, backs up the SQLite
+state, switches the `current` symlink, and restarts only the daemon. Caddy and the application
+containers keep serving traffic. If the new daemon does not become healthy, the installer switches
+back to the previous release and restores the state backup. Use `--upgrade-binaries` to also update
+Node.js and Caddy; that restarts Caddy and briefly interrupts ingress.
+
 ## Daemon (v1 target)
 
 The daemon stores applied specs, deploys containers with a health gate, and exposes the control API.
-Caddy supervision and the HTTPS CLI are in place; the installer and real-domain TLS verification are
-not.
+Caddy supervision, the HTTPS CLI, and in-place upgrades are in place; fresh-server real-domain TLS
+verification is still pending.
 
 ```bash
 node packages/cli/bin/hardvoxel-daemon.js \

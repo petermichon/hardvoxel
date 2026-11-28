@@ -11,6 +11,8 @@ CADDY_SHA_ARM64="9e5e76d7888542924de2c25353ae87c5f77e2a22c5b1198633cae1368892228
 
 INSTALL_ROOT="/opt/hardvoxel"
 NODE_DIR="${INSTALL_ROOT}/node"
+RELEASES_DIR="${INSTALL_ROOT}/releases"
+CURRENT_LINK="${INSTALL_ROOT}/current"
 APP_DIR="${INSTALL_ROOT}/app"
 STATE_DIR="/var/lib/hardvoxel"
 CADDY_STATE_DIR="/var/lib/hardvoxel-caddy"
@@ -23,6 +25,13 @@ RUNTIME=""
 UNINSTALL=0
 PURGE=0
 ASSUME_YES=0
+UPGRADE=0
+UPGRADE_BINARIES=0
+RUNTIME_EXPLICIT=0
+RELEASE_DIR=""
+RELEASE_VERSION=""
+PREVIOUS_RELEASE=""
+BACKUP_DIR=""
 TMP=""
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd || pwd)"
@@ -33,11 +42,14 @@ Hardvoxel installer
 
 Usage:
   sudo ./install.sh --control-host deploy.example.com [options]
+  sudo ./install.sh --upgrade [--upgrade-binaries]
   sudo ./install.sh --uninstall [--purge --yes]
 
 Options:
-  --control-host <host>   Control-plane DNS name (required for install)
+  --control-host <host>   Control-plane DNS name (required for a fresh install)
   --runtime <name>        docker or podman (default: auto-detect)
+  --upgrade               Upgrade an existing install without reinstalling
+  --upgrade-binaries      With --upgrade, also update Node.js and Caddy
   --uninstall             Stop and remove Hardvoxel services and binaries
   --purge                 With --uninstall, remove state, config, and data
   --yes, -y               Non-interactive confirmation
@@ -77,10 +89,20 @@ parse_args() {
       --runtime)
         [[ $# -ge 2 ]] || die "--runtime needs a value"
         RUNTIME="$2"
+        RUNTIME_EXPLICIT=1
         shift 2
         ;;
       --runtime=*)
         RUNTIME="${1#*=}"
+        RUNTIME_EXPLICIT=1
+        shift
+        ;;
+      --upgrade)
+        UPGRADE=1
+        shift
+        ;;
+      --upgrade-binaries)
+        UPGRADE_BINARIES=1
         shift
         ;;
       --uninstall)
@@ -111,10 +133,15 @@ parse_args() {
   if [[ $PURGE -eq 1 && $ASSUME_YES -ne 1 ]]; then
     die "--purge requires --yes"
   fi
+  if [[ $UPGRADE_BINARIES -eq 1 && $UPGRADE -eq 0 ]]; then
+    die "--upgrade-binaries is only valid with --upgrade"
+  fi
   if [[ $UNINSTALL -eq 0 ]]; then
-    [[ -n "$CONTROL_HOST" ]] || die "--control-host is required"
     CONTROL_HOST="${CONTROL_HOST,,}"
     CONTROL_HOST="${CONTROL_HOST%.}"
+    if [[ -z "$CONTROL_HOST" && $UPGRADE -eq 0 && ! -e "$CURRENT_LINK" && ! -d "$APP_DIR" ]]; then
+      die "--control-host is required"
+    fi
   fi
   if [[ -n "$RUNTIME" && "$RUNTIME" != "docker" && "$RUNTIME" != "podman" ]]; then
     die "--runtime must be docker or podman"
@@ -129,7 +156,7 @@ require_root() {
 
 require_commands() {
   local command
-  for command in systemctl journalctl curl tar sha256sum sha512sum xz getent install timeout awk grep sed groupadd useradd mktemp seq date; do
+  for command in systemctl journalctl curl tar sha256sum sha512sum xz getent install timeout awk grep sed groupadd useradd mktemp seq date cmp readlink; do
     command -v "$command" >/dev/null 2>&1 || die "missing required command: $command"
   done
 }
@@ -160,6 +187,10 @@ check_os() {
 }
 
 check_runtime() {
+  if [[ $UPGRADE -eq 1 && $RUNTIME_EXPLICIT -eq 0 && -f "${CONFIG_DIR}/daemon.env" ]]; then
+    RUNTIME="$(sed -n 's/^HARDVOXEL_DOCKER=//p' "${CONFIG_DIR}/daemon.env" | tail -n 1)"
+  fi
+
   if [[ -z "$RUNTIME" ]]; then
     if command -v docker >/dev/null 2>&1 && timeout 5 docker info >/dev/null 2>&1; then
       RUNTIME="docker"
@@ -173,6 +204,25 @@ check_runtime() {
   if ! timeout 10 "$RUNTIME" info >/dev/null 2>&1; then
     die "$RUNTIME is installed but not usable as root"
   fi
+}
+
+detect_install() {
+  if [[ $UPGRADE -eq 0 && ( -e "$CURRENT_LINK" || -d "$APP_DIR" ) ]]; then
+    log "Existing installation detected; upgrading it"
+    UPGRADE=1
+  fi
+
+  if [[ $UPGRADE -eq 1 && ! -e "$CURRENT_LINK" && ! -d "$APP_DIR" ]]; then
+    die "no existing Hardvoxel installation was found"
+  fi
+}
+
+check_encryption() {
+  if command -v lsblk >/dev/null 2>&1 && lsblk -o TYPE -n 2>/dev/null | grep -qx crypt; then
+    return
+  fi
+
+  warn "full-disk encryption was not detected; state and secrets are stored unencrypted at rest"
 }
 
 stop_existing() {
@@ -250,7 +300,7 @@ install_dirs() {
   install -d -o root -g root -m 0755 "$CONFIG_DIR"
   install -d -o root -g "$ADMIN_GROUP" -m 0750 /run/hardvoxel
   install -d -o "$ADMIN_GROUP" -g "$ADMIN_GROUP" -m 0750 /run/hardvoxel-caddy
-  install -d -m 0755 "$INSTALL_ROOT"
+  install -d -m 0755 "$INSTALL_ROOT" "$RELEASES_DIR"
 }
 
 install_node() {
@@ -269,7 +319,10 @@ install_node() {
   mkdir -p "${TMP}/node"
   tar -xJf "$archive" -C "${TMP}/node" --strip-components=1
 
-  rm -rf "$NODE_DIR"
+  rm -rf "${NODE_DIR}.previous"
+  if [[ -d "$NODE_DIR" ]]; then
+    mv "$NODE_DIR" "${NODE_DIR}.previous"
+  fi
   mv "${TMP}/node" "$NODE_DIR"
   "${NODE_DIR}/bin/node" --version
 }
@@ -289,15 +342,18 @@ install_caddy() {
   rm -rf "${TMP}/caddy"
   mkdir -p "${TMP}/caddy"
   tar -xzf "$archive" -C "${TMP}/caddy"
+  if [[ -x /usr/local/bin/caddy ]]; then
+    cp -a /usr/local/bin/caddy /usr/local/bin/caddy.previous
+  fi
   install -m 0755 "${TMP}/caddy/caddy" /usr/local/bin/caddy
   /usr/local/bin/caddy version
 }
 
-install_source() {
+fetch_source() {
   local source
   if [[ -f "${SCRIPT_DIR}/packages/cli/bin/hardvoxel.js" ]]; then
     source="$SCRIPT_DIR"
-    log "Installing Hardvoxel from ${source}"
+    log "Using Hardvoxel from ${source}"
   else
     local ref="${HARDVOXEL_REF:-main}"
     [[ "$ref" =~ ^[A-Za-z0-9._/-]+$ ]] || die "HARDVOXEL_REF contains invalid characters"
@@ -312,14 +368,70 @@ install_source() {
 
   [[ -f "${source}/packages/cli/bin/hardvoxel.js" ]] || die "source is missing packages/cli"
   SOURCE_DIR="$source"
+  RELEASE_VERSION="$(
+    sed -n 's/.*"version":[[:space:]]*"\([^"]*\)".*/\1/p' \
+      "${SOURCE_DIR}/packages/cli/package.json" | head -n 1
+  )"
+  [[ -n "$RELEASE_VERSION" ]] || RELEASE_VERSION="0.0.0"
+}
 
-  rm -rf "$APP_DIR"
-  install -d -m 0755 "$APP_DIR"
-  cp -a "${source}/packages/cli/bin" "$APP_DIR/"
-  cp -a "${source}/packages/cli/src" "$APP_DIR/"
-  cp -a "${source}/packages/cli/package.json" "$APP_DIR/"
-  if [[ -f "${source}/packages/cli/README.md" ]]; then
-    cp -a "${source}/packages/cli/README.md" "$APP_DIR/"
+sanitize_release_name() {
+  printf '%s' "$1" | sed 's/[^A-Za-z0-9._-]/-/g' | cut -c1-64
+}
+
+install_release() {
+  local base
+  if [[ -n "${HARDVOXEL_REF:-}" ]]; then
+    base="$(sanitize_release_name "$HARDVOXEL_REF")"
+  else
+    base="$(sanitize_release_name "$RELEASE_VERSION")"
+  fi
+  [[ -n "$base" ]] || base="release"
+
+  base="${base}-$(date +%Y%m%d%H%M%S)"
+  RELEASE_DIR="${RELEASES_DIR}/${base}"
+  if [[ -e "$RELEASE_DIR" ]]; then
+    RELEASE_DIR="${RELEASES_DIR}/${base}-$$"
+  fi
+
+  log "Installing release ${RELEASE_DIR##*/}"
+  install -d -m 0755 "$RELEASE_DIR"
+  cp -a "${SOURCE_DIR}/packages/cli/bin" "$RELEASE_DIR/"
+  cp -a "${SOURCE_DIR}/packages/cli/src" "$RELEASE_DIR/"
+  cp -a "${SOURCE_DIR}/packages/cli/package.json" "$RELEASE_DIR/"
+  if [[ -f "${SOURCE_DIR}/packages/cli/README.md" ]]; then
+    cp -a "${SOURCE_DIR}/packages/cli/README.md" "$RELEASE_DIR/"
+  fi
+
+  printf '{"version":"%s","ref":"%s","installed_at":"%s"}\n' \
+    "$RELEASE_VERSION" "${HARDVOXEL_REF:-local}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    >"${RELEASE_DIR}/release.json"
+  chmod 0644 "${RELEASE_DIR}/release.json"
+}
+
+switch_release() {
+  local target="$1"
+  local temporary="${CURRENT_LINK}.tmp.$$"
+  ln -sfn "$target" "$temporary"
+  mv -Tf "$temporary" "$CURRENT_LINK"
+}
+
+prepare_current() {
+  if [[ -L "$CURRENT_LINK" ]]; then
+    PREVIOUS_RELEASE="$(readlink -f "$CURRENT_LINK" || true)"
+    return
+  fi
+
+  if [[ -e "$CURRENT_LINK" ]]; then
+    die "${CURRENT_LINK} exists and is not a symlink"
+  fi
+
+  if [[ -d "$APP_DIR" ]]; then
+    local legacy="${RELEASES_DIR}/legacy-$(date +%Y%m%d%H%M%S)"
+    log "Migrating the existing app directory to ${legacy##*/}"
+    mv "$APP_DIR" "$legacy"
+    PREVIOUS_RELEASE="$legacy"
+    switch_release "$legacy"
   fi
 }
 
@@ -327,13 +439,13 @@ install_wrappers() {
   log "Installing CLI wrappers"
   cat >/usr/local/bin/hardvoxel <<'EOF'
 #!/bin/sh
-exec /opt/hardvoxel/node/bin/node /opt/hardvoxel/app/bin/hardvoxel.js "$@"
+exec /opt/hardvoxel/node/bin/node /opt/hardvoxel/current/bin/hardvoxel.js "$@"
 EOF
   chmod 0755 /usr/local/bin/hardvoxel
 
   cat >/usr/local/bin/hardvoxel-daemon <<'EOF'
 #!/bin/sh
-exec /opt/hardvoxel/node/bin/node /opt/hardvoxel/app/bin/hardvoxel-daemon.js "$@"
+exec /opt/hardvoxel/node/bin/node /opt/hardvoxel/current/bin/hardvoxel-daemon.js "$@"
 EOF
   chmod 0755 /usr/local/bin/hardvoxel-daemon
 
@@ -342,17 +454,37 @@ EOF
 
 install_units() {
   log "Installing systemd units"
-  install -m 0644 "${SOURCE_DIR}/deploy/systemd/hardvoxel-daemon.service" "$SYSTEMD_DIR/"
-  install -m 0644 "${SOURCE_DIR}/deploy/systemd/hardvoxel-caddy.service" "$SYSTEMD_DIR/"
-  systemctl daemon-reload
+  local changed=0
+  local unit
+  for unit in hardvoxel-daemon.service hardvoxel-caddy.service; do
+    if [[ -f "${SYSTEMD_DIR}/${unit}" ]] &&
+      cmp -s "${SOURCE_DIR}/deploy/systemd/${unit}" "${SYSTEMD_DIR}/${unit}"; then
+      continue
+    fi
+    install -m 0644 "${SOURCE_DIR}/deploy/systemd/${unit}" "$SYSTEMD_DIR/"
+    changed=1
+  done
+  if [[ $changed -eq 1 ]]; then
+    systemctl daemon-reload
+  fi
 }
 
 write_env() {
+  if [[ $UPGRADE -eq 1 && $RUNTIME_EXPLICIT -eq 0 && -f "${CONFIG_DIR}/daemon.env" ]]; then
+    log "Keeping existing daemon environment"
+    return
+  fi
+
   printf 'HARDVOXEL_DOCKER=%s\n' "$RUNTIME" >"${CONFIG_DIR}/daemon.env"
   chmod 0644 "${CONFIG_DIR}/daemon.env"
 }
 
 render_caddy() {
+  if [[ $UPGRADE -eq 1 ]]; then
+    log "Keeping existing Caddy configuration"
+    return
+  fi
+
   log "Writing Caddy bootstrap config"
   if [[ -f "${CONFIG_DIR}/caddy.json" ]]; then
     cp -a "${CONFIG_DIR}/caddy.json" "${CONFIG_DIR}/caddy.json.bak.$(date +%s)"
@@ -374,33 +506,217 @@ render_caddy() {
   fi
 }
 
-start_services() {
-  log "Starting services"
-  systemctl enable hardvoxel-caddy.service hardvoxel-daemon.service >/dev/null
-  rm -f /run/hardvoxel-caddy/admin.sock /run/hardvoxel/admin.sock
-  systemctl restart hardvoxel-caddy.service
-
+wait_for_daemon() {
   local attempt
-  for attempt in $(seq 1 30); do
-    [[ -S /run/hardvoxel-caddy/admin.sock ]] && break
-    sleep 0.5
-  done
-  if [[ ! -S /run/hardvoxel-caddy/admin.sock ]]; then
-    journalctl -u hardvoxel-caddy.service -n 50 --no-pager >&2 || true
-    die "Caddy did not start"
-  fi
-
-  systemctl restart hardvoxel-daemon.service
-  for attempt in $(seq 1 30); do
+  for attempt in $(seq 1 60); do
     if curl -fsS http://127.0.0.1:8787/v1/health >/dev/null 2>&1; then
-      break
+      return 0
     fi
     sleep 0.5
   done
-  if ! curl -fsS http://127.0.0.1:8787/v1/health >/dev/null 2>&1; then
-    journalctl -u hardvoxel-daemon.service -n 50 --no-pager >&2 || true
-    die "hardvoxel-daemon did not start"
+  return 1
+}
+
+wait_for_caddy() {
+  local attempt
+  for attempt in $(seq 1 30); do
+    [[ -S /run/hardvoxel-caddy/admin.sock ]] && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+start_services() {
+  log "Starting services"
+  systemctl enable hardvoxel-caddy.service hardvoxel-daemon.service >/dev/null
+
+  if [[ $UPGRADE -eq 0 ]]; then
+    rm -f /run/hardvoxel-caddy/admin.sock /run/hardvoxel/admin.sock
+    systemctl restart hardvoxel-caddy.service
+
+    if ! wait_for_caddy; then
+      journalctl -u hardvoxel-caddy.service -n 50 --no-pager >&2 || true
+      return 1
+    fi
+  elif [[ $UPGRADE_BINARIES -eq 1 ]]; then
+    log "Restarting Caddy for the binary update"
+    systemctl restart hardvoxel-caddy.service
+    if ! wait_for_caddy; then
+      journalctl -u hardvoxel-caddy.service -n 50 --no-pager >&2 || true
+      return 1
+    fi
+  elif ! systemctl is-active --quiet hardvoxel-caddy.service; then
+    warn "Caddy was not running; starting it"
+    systemctl start hardvoxel-caddy.service
   fi
+
+  systemctl restart hardvoxel-daemon.service
+  if ! wait_for_daemon; then
+    journalctl -u hardvoxel-daemon.service -n 50 --no-pager >&2 || true
+    return 1
+  fi
+}
+
+backup_state() {
+  if [[ ! -f "${STATE_DIR}/state.db" ]]; then
+    log "No state database yet; nothing to back up"
+    return 0
+  fi
+
+  BACKUP_DIR="${STATE_DIR}/backups/$(date +%Y%m%d%H%M%S)-$$"
+  install -d -m 0700 "$BACKUP_DIR"
+
+  cat >"${TMP}/backup-state.mjs" <<'JS'
+import { DatabaseSync } from "node:sqlite";
+
+const [source, target] = process.argv.slice(2);
+const escaped = target.replace(/'/g, "''");
+const db = new DatabaseSync(source);
+db.exec(`VACUUM INTO '${escaped}'`);
+db.close();
+JS
+
+  if NODE_NO_WARNINGS=1 "${NODE_DIR}/bin/node" "${TMP}/backup-state.mjs" \
+    "${STATE_DIR}/state.db" "${BACKUP_DIR}/state.db"; then
+    chmod 0600 "${BACKUP_DIR}/state.db"
+    log "Backed up state to ${BACKUP_DIR}/state.db"
+    return 0
+  fi
+
+  rm -f "${BACKUP_DIR}/state.db"
+  warn "SQLite backup failed; copying the database files directly"
+
+  cp -a "${STATE_DIR}/state.db" "${BACKUP_DIR}/state.db" || return 1
+  if [[ -f "${STATE_DIR}/state.db-wal" ]]; then
+    cp -a "${STATE_DIR}/state.db-wal" "${BACKUP_DIR}/state.db-wal" || return 1
+  fi
+  if [[ -f "${STATE_DIR}/state.db-shm" ]]; then
+    cp -a "${STATE_DIR}/state.db-shm" "${BACKUP_DIR}/state.db-shm" || return 1
+  fi
+
+  log "Backed up state files to ${BACKUP_DIR}"
+}
+
+restore_state() {
+  if [[ -z "$BACKUP_DIR" || ! -f "${BACKUP_DIR}/state.db" ]]; then
+    warn "no state backup is available to restore"
+    return 1
+  fi
+
+  log "Restoring state from ${BACKUP_DIR}"
+  systemctl stop hardvoxel-daemon.service 2>/dev/null || true
+  rm -f "${STATE_DIR}/state.db" "${STATE_DIR}/state.db-wal" "${STATE_DIR}/state.db-shm"
+  cp -a "${BACKUP_DIR}/state.db" "${STATE_DIR}/state.db"
+  if [[ -f "${BACKUP_DIR}/state.db-wal" ]]; then
+    cp -a "${BACKUP_DIR}/state.db-wal" "${STATE_DIR}/state.db-wal"
+  fi
+  if [[ -f "${BACKUP_DIR}/state.db-shm" ]]; then
+    cp -a "${BACKUP_DIR}/state.db-shm" "${STATE_DIR}/state.db-shm"
+  fi
+
+  chown root:"$ADMIN_GROUP" "${STATE_DIR}/state.db"
+  chmod 0600 "${STATE_DIR}/state.db"
+}
+
+restore_binaries() {
+  if [[ -d "${NODE_DIR}.previous" ]]; then
+    rm -rf "$NODE_DIR"
+    mv "${NODE_DIR}.previous" "$NODE_DIR"
+  fi
+
+  if [[ -x /usr/local/bin/caddy.previous ]]; then
+    install -m 0755 /usr/local/bin/caddy.previous /usr/local/bin/caddy
+  fi
+}
+
+cleanup_binaries() {
+  rm -rf "${NODE_DIR}.previous"
+  rm -f /usr/local/bin/caddy.previous
+}
+
+cleanup_releases() {
+  local resolved
+  resolved="$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)"
+
+  local old
+  while IFS= read -r old; do
+    [[ -z "$old" ]] && continue
+    [[ "$(readlink -f "$old")" == "$resolved" ]] && continue
+    rm -rf "$old"
+  done < <(ls -1dt "${RELEASES_DIR}"/*/ 2>/dev/null | tail -n +6)
+}
+
+summary_upgrade() {
+  cat <<EOF
+
+Hardvoxel was upgraded to ${RELEASE_VERSION}.
+
+Release:   ${RELEASE_DIR}
+Previous:  ${PREVIOUS_RELEASE:-none}
+State:     ${STATE_DIR}
+Backup:    ${BACKUP_DIR:-not needed}
+
+Applications kept running. Only the daemon restarted.$([[ $UPGRADE_BINARIES -eq 1 ]] && echo " Caddy also restarted for the binary update.")
+EOF
+}
+
+upgrade_hardvoxel() {
+  install_user
+  install_dirs
+  fetch_source
+  install_release
+
+  if [[ $UPGRADE_BINARIES -eq 1 ]]; then
+    install_node
+    install_caddy
+  else
+    log "Keeping the current Node.js and Caddy (use --upgrade-binaries to update)"
+    [[ -x "${NODE_DIR}/bin/node" ]] || install_node
+  fi
+
+  log "Stopping the daemon (applications and ingress stay online)"
+  systemctl stop hardvoxel-daemon.service 2>/dev/null || true
+
+  if ! backup_state; then
+    restore_binaries
+    systemctl start hardvoxel-daemon.service 2>/dev/null || true
+    die "could not back up state; the existing release was not changed"
+  fi
+
+  prepare_current
+  install_wrappers
+  install_units
+  write_env
+  switch_release "$RELEASE_DIR"
+
+  if start_services; then
+    cleanup_binaries
+    cleanup_releases
+    summary_upgrade
+    return
+  fi
+
+  warn "the new release did not become healthy; rolling back"
+  systemctl stop hardvoxel-daemon.service 2>/dev/null || true
+  if [[ $UPGRADE_BINARIES -eq 1 ]]; then
+    restore_binaries
+    systemctl restart hardvoxel-caddy.service 2>/dev/null || true
+    wait_for_caddy || true
+  fi
+  if [[ -n "$BACKUP_DIR" ]] && ! restore_state; then
+    die "upgrade failed and the state restore failed; manual recovery is required"
+  fi
+
+  if [[ -n "$PREVIOUS_RELEASE" && -d "$PREVIOUS_RELEASE" ]]; then
+    switch_release "$PREVIOUS_RELEASE"
+    systemctl restart hardvoxel-daemon.service 2>/dev/null || true
+    if wait_for_daemon; then
+      die "upgrade failed; rolled back to ${PREVIOUS_RELEASE##*/}"
+    fi
+    die "upgrade failed and the rollback is not healthy; inspect journalctl -u hardvoxel-daemon"
+  fi
+
+  die "upgrade failed and no previous release is available; inspect journalctl -u hardvoxel-daemon"
 }
 
 summary() {
@@ -486,25 +802,40 @@ main() {
   require_root
   check_os
   detect_arch
+  detect_install
   check_runtime
-  stop_existing
-  check_ports
-  check_dns
+  check_encryption
 
   TMP="$(mktemp -d /tmp/hardvoxel-install.XXXXXX)"
   trap 'rm -rf "$TMP"' EXIT
+
+  if [[ $UPGRADE -eq 1 ]]; then
+    upgrade_hardvoxel
+    return
+  fi
+
+  stop_existing
+  check_ports
+  check_dns
 
   install_user
   install_dirs
   install_node
   install_caddy
-  install_source
+  fetch_source
+  install_release
+  switch_release "$RELEASE_DIR"
   install_wrappers
   install_units
   write_env
   render_caddy
-  start_services
+  if ! start_services; then
+    die "services did not start; inspect journalctl -u hardvoxel-daemon"
+  fi
+  cleanup_binaries
   summary
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
