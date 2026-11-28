@@ -19,6 +19,7 @@ import (
 
 	"github.com/petermichon/hardvoxel/internal/auth"
 	"github.com/petermichon/hardvoxel/internal/config"
+	"github.com/petermichon/hardvoxel/internal/decision"
 	"github.com/petermichon/hardvoxel/internal/deployer"
 	"github.com/petermichon/hardvoxel/internal/runtime"
 	"github.com/petermichon/hardvoxel/internal/secrets"
@@ -185,7 +186,7 @@ func (h *Handler) handleAPI(w http.ResponseWriter, r *http.Request, parts []stri
 			return fail(http.StatusBadRequest, fmt.Sprintf("spec project %q does not match path project %q", spec.Project, project))
 		}
 		if conflict := h.domainConflict(project, spec); conflict != nil {
-			return fail(http.StatusConflict, fmt.Sprintf("domain %q is already used by project %q", conflict.domain, conflict.project))
+			return fail(http.StatusConflict, fmt.Sprintf("domain %q is already used by project %q", conflict.Domain, conflict.Project))
 		}
 
 		deployment, err := h.State.ApplyProject(project, spec)
@@ -310,7 +311,7 @@ func (h *Handler) handleAPI(w http.ResponseWriter, r *http.Request, parts []stri
 				return fail(http.StatusBadRequest, "only succeeded deployments can be rolled back")
 			}
 			if conflict := h.domainConflict(project, target.Spec); conflict != nil {
-				return fail(http.StatusConflict, fmt.Sprintf("domain %q is already used by project %q", conflict.domain, conflict.project))
+				return fail(http.StatusConflict, fmt.Sprintf("domain %q is already used by project %q", conflict.Domain, conflict.Project))
 			}
 			if h.Deployer == nil {
 				return fail(http.StatusInternalServerError, "deployer is not configured")
@@ -784,36 +785,20 @@ func validTokenID(id string) bool {
 
 var volumeNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
-type domainConflictError struct {
-	domain  string
-	project string
-}
-
-func (h *Handler) domainConflict(project string, spec config.Config) *domainConflictError {
-	desired := map[string]bool{}
-	for _, service := range spec.Services {
-		if service.Domain != nil {
-			desired[*service.Domain] = true
-		}
-	}
-	if len(desired) == 0 {
-		return nil
-	}
+func (h *Handler) domainConflict(project string, spec config.Config) *decision.DomainConflict {
 	projects, err := h.State.ListProjects()
 	if err != nil {
 		return nil
 	}
+	views := make([]decision.Project, 0, len(projects))
 	for _, record := range projects {
-		if record.Project == project || record.StoppedAt != nil {
-			continue
-		}
-		for _, service := range record.Spec.Services {
-			if service.Domain != nil && desired[*service.Domain] {
-				return &domainConflictError{domain: *service.Domain, project: record.Project}
-			}
-		}
+		views = append(views, decision.Project{
+			Name:    record.Project,
+			Spec:    record.Spec,
+			Stopped: record.StoppedAt != nil,
+		})
 	}
-	return nil
+	return decision.FindDomainConflict(project, spec, views)
 }
 
 func (h *Handler) audit(actor *string, action string, target *string, detail *string) {

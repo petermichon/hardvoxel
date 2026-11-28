@@ -16,6 +16,7 @@ import (
 
 	"github.com/petermichon/hardvoxel/internal/auth"
 	"github.com/petermichon/hardvoxel/internal/config"
+	"github.com/petermichon/hardvoxel/internal/decision"
 )
 
 const schemaVersion = 2
@@ -459,30 +460,30 @@ func (s *Store) MarkInterruptedDeployments() error {
 
 func (s *Store) PruneDeployments(project string, keep, maxAgeDays int, at time.Time) (int, error) {
 	rows, err := s.db.Query(
-		`SELECT id, created_at FROM deployments
+		`SELECT id, status, created_at FROM deployments
 		 WHERE project = ? ORDER BY created_at DESC, rowid DESC`, project,
 	)
 	if err != nil {
 		return 0, err
 	}
-	type item struct{ id, createdAt string }
-	var items []item
+	var deployments []decision.DeploymentAge
 	for rows.Next() {
-		var value item
-		if err := rows.Scan(&value.id, &value.createdAt); err != nil {
+		var value decision.DeploymentAge
+		if err := rows.Scan(&value.ID, &value.Status, &value.CreatedAt); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		items = append(items, value)
+		deployments = append(deployments, value)
 	}
 	if err := rows.Close(); err != nil {
 		return 0, err
 	}
-	if len(items) <= keep {
+
+	prunable := decision.SelectPrunable(deployments, keep, maxAgeDays, at)
+	if len(prunable) == 0 {
 		return 0, nil
 	}
 
-	cutoff := at.Add(-time.Duration(maxAgeDays) * 24 * time.Hour).UTC().Format(timestampFormat)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
@@ -490,14 +491,8 @@ func (s *Store) PruneDeployments(project string, keep, maxAgeDays int, at time.T
 	defer tx.Rollback()
 
 	removed := 0
-	for _, value := range items[keep:] {
-		if value.createdAt >= cutoff {
-			continue
-		}
-		result, err := tx.Exec(
-			"DELETE FROM deployments WHERE id = ? AND status IN ('succeeded', 'failed')",
-			value.id,
-		)
+	for _, id := range prunable {
+		result, err := tx.Exec("DELETE FROM deployments WHERE id = ?", id)
 		if err != nil {
 			return 0, err
 		}

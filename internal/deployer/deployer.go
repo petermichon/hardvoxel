@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/petermichon/hardvoxel/internal/config"
+	"github.com/petermichon/hardvoxel/internal/decision"
 	"github.com/petermichon/hardvoxel/internal/ingress"
 	"github.com/petermichon/hardvoxel/internal/runtime"
 	"github.com/petermichon/hardvoxel/internal/state"
@@ -228,61 +229,15 @@ func (d *Deployer) Deploy(ctx context.Context, project string, spec config.Confi
 		if err != nil {
 			return fail(err)
 		}
-		env, err := d.readEnvSecrets(project, service)
+		secretEnv, err := d.readEnvSecrets(project, service)
 		if err != nil {
 			return fail(err)
 		}
-		for key, value := range service.Env {
-			env[key] = value
-		}
+		env := decision.MergeEnv(service, secretEnv)
 
-		loopbackPorts := []int{}
-		addPort := func(port int) {
-			for _, existing := range loopbackPorts {
-				if existing == port {
-					return
-				}
-			}
-			loopbackPorts = append(loopbackPorts, port)
-		}
-		if service.Domain != nil && service.Port != nil {
-			addPort(*service.Port)
-		}
-		if service.Healthcheck != nil {
-			port := 80
-			if service.Healthcheck.Port != nil {
-				port = *service.Healthcheck.Port
-			} else if service.Port != nil {
-				port = *service.Port
-			}
-			addPort(port)
-		}
-
-		ports := append([]string{}, service.Ports...)
-		for _, port := range loopbackPorts {
-			ports = append(ports, "127.0.0.1::"+strconv.Itoa(port))
-		}
-
-		container := runtime.Container{
-			Name:    name,
-			Image:   image,
-			Network: runtime.NetworkName(project),
-			Aliases: []string{runtime.NetworkAlias(project, serviceName)},
-			Labels: map[string]string{
-				"hardvoxel.project":    project,
-				"hardvoxel.service":    serviceName,
-				"hardvoxel.deployment": deploymentID,
-			},
-			Env:     env,
-			Volumes: service.Volumes,
-			Ports:   ports,
-			Restart: service.Restart,
-			Mounts:  mounts,
-		}
-		if service.Resources != nil {
-			container.CPUs = service.Resources.CPUs
-			container.Memory = service.Resources.Memory
-		}
+		containerService := service
+		containerService.Image = image
+		container := decision.BuildContainer(project, serviceName, deploymentID, containerService, env, mounts)
 
 		id, err := d.runtime.Create(ctx, container)
 		if err != nil {
@@ -313,7 +268,7 @@ func (d *Deployer) Deploy(ctx context.Context, project string, spec config.Confi
 			if err != nil {
 				return fail(err)
 			}
-			hostPort := publishedPort(info, *service.Port)
+			hostPort := decision.PublishedPort(info, *service.Port)
 			if hostPort == "" {
 				return fail(fmt.Errorf("no loopback port found for %s", item.name))
 			}
@@ -452,19 +407,6 @@ func label(cfg *runtime.ContainerConfig, key string) string {
 	return cfg.Labels[key]
 }
 
-func publishedPort(info *runtime.ContainerInfo, containerPort int) string {
-	if info == nil || info.NetworkSettings == nil {
-		return ""
-	}
-	bindings := info.NetworkSettings.Ports[strconv.Itoa(containerPort)+"/tcp"]
-	for _, binding := range bindings {
-		if binding.HostPort != "" {
-			return binding.HostPort
-		}
-	}
-	return ""
-}
-
 func containerIP(info *runtime.ContainerInfo, network string) string {
 	if info == nil || info.NetworkSettings == nil {
 		return ""
@@ -476,25 +418,6 @@ func containerIP(info *runtime.ContainerInfo, network string) string {
 		return entry.IPAddress
 	}
 	return ""
-}
-
-func newestByService(containers []runtime.ContainerInfo) map[string]*runtime.ContainerInfo {
-	result := map[string]*runtime.ContainerInfo{}
-	for i := range containers {
-		container := &containers[i]
-		if !container.Running() {
-			continue
-		}
-		service := label(container.Config, "hardvoxel.service")
-		if service == "" {
-			continue
-		}
-		previous := result[service]
-		if previous == nil || container.Created > previous.Created {
-			result[service] = container
-		}
-	}
-	return result
 }
 
 // WaitForHealth waits for a container to become healthy.
@@ -530,7 +453,7 @@ func WaitForHealth(ctx context.Context, client runtime.Interface, id string, ser
 			}
 
 			ip := containerIP(current, network)
-			hostPort := publishedPort(current, port)
+			hostPort := decision.PublishedPort(current, port)
 			if ip != "" || hostPort != "" {
 				target := ""
 				if hostPort != "" {
@@ -635,26 +558,16 @@ func (d *Deployer) withRouteLock(fn func() error) error {
 	return fn()
 }
 
-func (d *Deployer) containerIsRoutable(ctx context.Context, container runtime.ContainerInfo) bool {
-	deploymentID := label(container.Config, "hardvoxel.deployment")
-	if deploymentID == "" {
-		return true
-	}
-	deployment, err := d.state.GetDeployment(deploymentID)
-	if err != nil {
-		return false
-	}
-	return deployment == nil || deployment.Status == "succeeded"
-}
-
 func (d *Deployer) collectRoutes(ctx context.Context, projectSpecs map[string]config.Config, overrides map[string]ingress.Route) ([]ingress.Route, error) {
-	routes := []ingress.Route{}
-	hosts := map[string]bool{}
-
 	projects, err := d.state.ListProjects()
 	if err != nil {
 		return nil, err
 	}
+
+	views := make([]decision.Project, 0, len(projects))
+	containersByProject := map[string][]runtime.ContainerInfo{}
+	deploymentStatus := map[string]string{}
+
 	for _, record := range projects {
 		spec, ok := projectSpecs[record.Project]
 		if !ok {
@@ -672,41 +585,35 @@ func (d *Deployer) collectRoutes(ctx context.Context, projectSpecs map[string]co
 		if err != nil {
 			return nil, err
 		}
-		filtered := containers[:0]
+		containersByProject[record.Project] = containers
 		for _, container := range containers {
-			if d.containerIsRoutable(ctx, container) {
-				filtered = append(filtered, container)
+			if container.Config == nil {
+				continue
+			}
+			deploymentID := container.Config.Labels["hardvoxel.deployment"]
+			if deploymentID == "" {
+				continue
+			}
+			if _, seen := deploymentStatus[deploymentID]; seen {
+				continue
+			}
+			deployment, err := d.state.GetDeployment(deploymentID)
+			if err != nil {
+				return nil, err
+			}
+			if deployment != nil {
+				deploymentStatus[deploymentID] = deployment.Status
 			}
 		}
-		byService := newestByService(filtered)
 
-		for serviceName, service := range spec.Services {
-			if service.Domain == nil || service.Port == nil {
-				continue
-			}
-			if hosts[*service.Domain] {
-				return nil, fmt.Errorf("domain %q is claimed by more than one project", *service.Domain)
-			}
-
-			if override, ok := overrides[record.Project+"/"+serviceName]; ok {
-				hosts[override.Host] = true
-				routes = append(routes, override)
-				continue
-			}
-			container := byService[serviceName]
-			if container == nil {
-				continue
-			}
-			hostPort := publishedPort(container, *service.Port)
-			if hostPort != "" {
-				hosts[*service.Domain] = true
-				routes = append(routes, ingress.Route{
-					Host: *service.Domain, Upstream: "127.0.0.1:" + hostPort,
-				})
-			}
-		}
+		views = append(views, decision.Project{
+			Name:    record.Project,
+			Spec:    spec,
+			Stopped: record.StoppedAt != nil,
+		})
 	}
-	return routes, nil
+
+	return decision.ComputeRoutes(views, containersByProject, deploymentStatus, overrides)
 }
 
 func (d *Deployer) reconcileRoutes(ctx context.Context) error {
