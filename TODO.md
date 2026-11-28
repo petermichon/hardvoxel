@@ -14,7 +14,9 @@
 - [x] Boot-time route reconciliation from running containers.
 - [x] Periodic route reconciliation for out-of-band restarts.
 - [x] Secret file mounts, env secrets, and missing-secret validation.
-- [x] Podman integration smoke test.
+- [x] HTTPS CLI: login, up, status, deployments, logs, server list, and local admin tokens.
+- [x] Log streaming through the daemon.
+- [x] Podman and CLI integration smoke tests.
 
 ## v1 platform
 
@@ -29,14 +31,13 @@
 - [ ] `hardvoxel secret set/list/rm` over SSH admin; hidden prompt and stdin.
 - [ ] Audit secret set/rm by name; never log values.
 - [ ] Installer warns if full-disk encryption is not detected.
-- [ ] CLI over HTTPS with `hardvoxel login` (hidden prompt, `0600`); `hardvoxel admin` over SSH.
-- [ ] `up`, `down`, `status`, `logs`, and `rollback`.
+- [ ] `down`, `rollback`, and remote `hardvoxel admin` over SSH verification.
 - [ ] Deployment snapshots and rollback: a new current deployment from an older snapshot, with
       10-deployment / 30-day retention.
 - [ ] Installer.
-- [ ] Tests: unit, Caddy config rendering, auth scopes, expiry, revocation, secret permissions,
-      missing secrets, env fallback, rotation, rollback creates a new deployment, and an integration
-      pass with Podman.
+- [ ] Tests: unit, CLI config/auth/streaming, Caddy config rendering, auth scopes, expiry, revocation,
+      secret permissions, missing secrets, env fallback, rotation, rollback creates a new deployment,
+      and an integration pass with Podman.
 - [ ] Update the site and docs to describe the daemon, HTTPS control plane, and embedded ingress.
 
 ## v1.x

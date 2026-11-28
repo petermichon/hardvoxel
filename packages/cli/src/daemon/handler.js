@@ -133,7 +133,7 @@ async function handleAdmin(req, res, parts, state) {
   throw new HttpError(404, "not found");
 }
 
-async function handleApi(req, res, parts, state, deployer) {
+async function handleApi(req, res, parts, state, deployer, runtime) {
   if (
     req.method === "POST" &&
     parts.length === 4 &&
@@ -173,6 +173,11 @@ async function handleApi(req, res, parts, state, deployer) {
       project,
       status: deployment.status,
     });
+  }
+
+  if (req.method === "GET" && parts.length === 2 && parts[0] === "v1" && parts[1] === "projects") {
+    requireToken(req, state, "read");
+    return sendJson(res, 200, { projects: state.listProjects() });
   }
 
   if (req.method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "projects") {
@@ -224,13 +229,105 @@ async function handleApi(req, res, parts, state, deployer) {
     parts[3] === "logs"
   ) {
     requireToken(req, state, "read");
-    throw new HttpError(501, "logs are not implemented in this build");
+    const project = decodePart(parts[2]);
+    const url = new URL(req.url || "/", "http://localhost");
+    const service = url.searchParams.get("service");
+    if (!service) throw new HttpError(400, "service query parameter is required");
+
+    const record = state.getProject(project);
+    if (!record) throw new HttpError(404, "project not found");
+
+    const containers = await runtime.listContainers(project);
+    const container = containers
+      .filter(
+        (item) =>
+          item.Config?.Labels?.["hardvoxel.service"] === service &&
+          item.State?.Running !== false,
+      )
+      .sort((left, right) =>
+        String(right.Created ?? "").localeCompare(String(left.Created ?? "")),
+      )[0];
+
+    if (!container) {
+      throw new HttpError(404, `no running container for service "${service}"`);
+    }
+
+    const follow = ["1", "true"].includes(url.searchParams.get("follow") ?? "");
+    const requestedTail = Number(url.searchParams.get("tail") ?? 200);
+    const tail = Number.isInteger(requestedTail) && requestedTail > 0
+      ? Math.min(requestedTail, 10_000)
+      : 200;
+
+    await streamLogs(res, runtime, container.Id, { follow, tail });
+    return;
   }
 
   throw new HttpError(404, "not found");
 }
 
-export function createHandler({ state, version, admin = false, deployer }) {
+function streamLogs(res, runtime, id, options) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = runtime.logs(id, options);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    let started = false;
+    let settled = false;
+
+    const cleanup = () => {
+      res.off("close", onClose);
+      child.off("error", onError);
+      child.off("close", onChildClose);
+    };
+
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error) reject(error);
+      else resolve();
+    };
+
+    const onClose = () => {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // The process may already have exited.
+      }
+    };
+
+    const onError = (error) => {
+      if (!started) finish(error);
+      else res.destroy();
+    };
+
+    const onChildClose = () => {
+      if (started) finish();
+      else finish(new Error("logs process exited before producing output"));
+    };
+
+    child.once("spawn", () => {
+      started = true;
+      res.writeHead(200, {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      });
+      child.stdout?.pipe(res);
+      child.stderr?.pipe(res);
+    });
+
+    child.once("error", onError);
+    child.once("close", onChildClose);
+    res.once("close", onClose);
+  });
+}
+
+export function createHandler({ state, version, admin = false, deployer, runtime }) {
   return async function handler(req, res) {
     try {
       const url = new URL(req.url || "/", "http://localhost");
@@ -246,7 +343,7 @@ export function createHandler({ state, version, admin = false, deployer }) {
       }
 
       if (admin) return await handleAdmin(req, res, parts, state);
-      return await handleApi(req, res, parts, state, deployer);
+      return await handleApi(req, res, parts, state, deployer, runtime);
     } catch (error) {
       if (error instanceof HttpError) {
         const headers = error.status === 401 ? { "www-authenticate": "Bearer" } : {};

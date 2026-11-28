@@ -36,8 +36,8 @@ local daemon and an embedded Caddy ingress.
 - [x] Secret validation before deploy.
 - [x] Health-gated rolling and recreate deploys.
 - [ ] Rollback from deployment snapshots.
-- [ ] CLI over HTTPS with `hardvoxel login`, plus `hardvoxel admin` over SSH.
-- [ ] `up`, `down`, `status`, `logs`, and `rollback`.
+- [x] CLI over HTTPS: `login`, `up`, `status`, `deployments`, `logs`, `server`, and local admin tokens.
+- [ ] `down`, `rollback`, and remote admin over SSH verification.
 - [ ] Installer.
 - [ ] Migration from the alpha `hardvoxel.json` workflow.
 - [ ] Docs and the first tagged release.

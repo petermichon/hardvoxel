@@ -131,7 +131,7 @@ function parseEnvFromSecrets(value, source, label) {
 }
 
 function parseDomain(value, source, label) {
-  if (value === undefined) return null;
+  if (value === undefined || value === null) return null;
   if (typeof value !== "string" || !DOMAIN_RE.test(value)) {
     fail(source, `${label} must be a lowercase hostname such as "app.example.com"`);
   }
@@ -139,7 +139,7 @@ function parseDomain(value, source, label) {
 }
 
 function parseContainerPort(value, source, label) {
-  if (value === undefined) return null;
+  if (value === undefined || value === null) return null;
   if (!Number.isInteger(value) || value < 1 || value > 65535) {
     fail(source, `${label} must be an integer between 1 and 65535`);
   }
@@ -179,7 +179,7 @@ function parseStrategy(value, source, label, volumeCount) {
 }
 
 function parseHealthcheck(value, source, label) {
-  if (value === undefined) return null;
+  if (value === undefined || value === null) return null;
   assertObject(value, source, label);
   assertKnownKeys(value, HEALTHCHECK_KEYS, source, label);
 
@@ -217,7 +217,7 @@ function parsePositiveInteger(value, source, label, options = {}) {
 }
 
 function parseResources(value, source, label) {
-  if (value === undefined) return null;
+  if (value === undefined || value === null) return null;
   assertObject(value, source, label);
   assertKnownKeys(value, RESOURCE_KEYS, source, label);
 

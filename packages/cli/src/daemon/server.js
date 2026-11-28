@@ -72,8 +72,8 @@ export async function createDaemon(options = {}) {
       logger: options.logger,
     });
 
-  const apiServer = createServer(createHandler({ state, version, admin: false, deployer }));
-  const adminServer = createServer(createHandler({ state, version, admin: true, deployer }));
+  const apiServer = createServer(createHandler({ state, version, admin: false, deployer, runtime }));
+  const adminServer = createServer(createHandler({ state, version, admin: true, deployer, runtime }));
 
   let closed = false;
   let reconcileTimer = null;

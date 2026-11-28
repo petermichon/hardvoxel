@@ -151,6 +151,20 @@ describe("daemon skeleton", () => {
     expect(deployment.body.spec.project).toBe("my-app");
   });
 
+  test("lists projects for the read scope", async () => {
+    const token = await createToken();
+    const applied = await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
+      token,
+      body: spec,
+    });
+    expect(applied.status).toBe(202);
+
+    const listed = await apiRequest(daemon.apiPort(), "GET", "/v1/projects", { token });
+    expect(listed.status).toBe(200);
+    expect(listed.body.projects).toHaveLength(1);
+    expect(listed.body.projects[0].project).toBe("my-app");
+  });
+
   test("rejects apply with a read-only token", async () => {
     const token = await createToken(["read"]);
     const response = await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {

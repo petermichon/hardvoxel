@@ -1,8 +1,8 @@
 # Architecture
 
 Status: **v1 target.** The alpha CLI is the foundation. The config schema, daemon skeleton, runtime
-adapter, health-gated deploy pipeline, and Caddy bootstrap/supervision templates are in place; the
-HTTPS CLI and installer are not shipped yet.
+adapter, health-gated deploy pipeline, Caddy bootstrap/supervision templates, and HTTPS CLI are in
+place; the installer and real-host TLS verification are not.
 
 ## Product contract
 
@@ -64,7 +64,9 @@ daemon
 - Supports `--json` for scripts. The API is the stable interface, not CLI output.
 - `hardvoxel admin ...` runs over SSH against the local admin socket.
 - Keeps `up`, `down`, `status`, and `logs`, and adds `rollback`.
-- The current direct-to-Docker path remains a development fallback until the daemon is ready.
+- The alpha direct-to-Docker path remains available with `--local`.
+- The HTTPS CLI implements `login`, `up`, `status`, `deployments`, `logs`, `server`, and local admin
+  token commands.
 
 ### Daemon
 
@@ -151,6 +153,7 @@ steps. Clients do not create containers, networks, or routes directly.
 | Method | Path | Scope | Purpose |
 | --- | --- | --- | --- |
 | `POST` | `/v1/projects/{project}/apply` | `deploy` | Apply a spec; returns a deployment id (`202`). |
+| `GET` | `/v1/projects` | `read` | List projects. |
 | `GET` | `/v1/projects/{project}` | `read` | Desired vs running state, health, and routes. |
 | `GET` | `/v1/projects/{project}/deployments` | `read` | Deployment history. |
 | `GET` | `/v1/deployments/{id}` | `read` | Deployment progress and result. |

@@ -109,6 +109,16 @@ describe("v1 config fields", () => {
     expect(config.services.web.gid).toBe(1000);
   });
 
+  test("accepts a normalized spec", () => {
+    const plain = {
+      version: 1,
+      project: "my-app",
+      services: { web: { image: "nginx:1.27-alpine" } },
+    };
+    const normalized = parseConfig(JSON.stringify(plain));
+    expect(() => parseConfig(JSON.stringify(normalized))).not.toThrow();
+  });
+
   test("defaults strategy to recreate when a volume is present", () => {
     const config = parseConfig(
       JSON.stringify({

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 
 export class RuntimeError extends Error {
   constructor(code, message, stderr = "") {
@@ -196,6 +196,13 @@ export function createRuntime(options = {}) {
     return info?.RepoDigests?.[0] ?? info?.Id ?? null;
   }
 
+  function logs(id, { follow = false, tail = 200 } = {}) {
+    const args = ["logs", "--tail", String(tail)];
+    if (follow) args.push("--follow");
+    args.push(id);
+    return spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+  }
+
   return {
     command,
     pull,
@@ -207,5 +214,6 @@ export function createRuntime(options = {}) {
     inspect,
     listContainers,
     imageDigest,
+    logs,
   };
 }

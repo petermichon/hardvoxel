@@ -52,15 +52,19 @@ Create a `hardvoxel.json` next to where you run the command:
 Then:
 
 ```bash
-node packages/cli/bin/hardvoxel.js up
+node packages/cli/bin/hardvoxel.js --local up
 ```
 
 Open <http://localhost:8080>.
 
+`--local` uses the alpha direct-to-Docker path. The v1 control plane uses `login` and then `up`
+without `--local`.
+
 ## Daemon (v1 target)
 
 The daemon stores applied specs, deploys containers with a health gate, and exposes the control API.
-It does not manage Caddy/TLS or expose the CLI over HTTPS yet.
+Caddy supervision and the HTTPS CLI are in place; the installer and real-domain TLS verification are
+not.
 
 ```bash
 node packages/cli/bin/hardvoxel-daemon.js \
@@ -76,6 +80,15 @@ curl --unix-socket /tmp/hardvoxel/admin.sock \
   -X POST http://localhost/v1/admin/tokens \
   -H 'content-type: application/json' \
   -d '{"name":"laptop","scopes":["deploy","read"]}'
+```
+
+Then, from the project directory:
+
+```bash
+node packages/cli/bin/hardvoxel.js login https://deploy.example.com
+node packages/cli/bin/hardvoxel.js up
+node packages/cli/bin/hardvoxel.js status
+node packages/cli/bin/hardvoxel.js logs web
 ```
 
 For Caddy, systemd units, and the control-plane bootstrap, see
