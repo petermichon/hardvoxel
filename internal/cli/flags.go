@@ -14,6 +14,7 @@ type Flags struct {
 	Server        string
 	JSON          bool
 	Local         bool
+	Force         bool
 	Follow        bool
 	Project       string
 	SSH           string
@@ -71,6 +72,8 @@ func ParseArgs(args []string) (Flags, []string, error) {
 			flags.JSON = true
 		case arg == "--local":
 			flags.Local = true
+		case arg == "--force":
+			flags.Force = true
 		case arg == "--follow":
 			flags.Follow = true
 		case arg == "--no-follow":

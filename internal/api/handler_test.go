@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -171,6 +172,170 @@ func TestApplyAndDomainConflict(t *testing.T) {
 	if status != http.StatusConflict {
 		t.Fatalf("conflict status = %d: %s", status, data)
 	}
+}
+
+func waitDeployment(t *testing.T, server *testServer, id, token string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		status, data := request(t, http.MethodGet, server.api.URL+"/v1/deployments/"+id, nil, token)
+		if status != http.StatusOK {
+			t.Fatalf("deployment status = %d: %s", status, data)
+		}
+		var deployment struct {
+			Status string  `json:"status"`
+			Error  *string `json:"error"`
+		}
+		if err := json.Unmarshal(data, &deployment); err != nil {
+			t.Fatal(err)
+		}
+		if deployment.Status == "succeeded" {
+			return
+		}
+		if deployment.Status == "failed" {
+			t.Fatalf("deployment failed: %v", deployment.Error)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("deployment timed out")
+}
+
+func TestApplyIsIdempotent(t *testing.T) {
+	server := newTestServer(t)
+	token := createToken(t, server, []string{"deploy", "read"})
+	spec := map[string]any{
+		"version": 1, "project": "my-app",
+		"services": map[string]any{"web": map[string]any{
+			"image": "nginx", "domain": "app.example.com", "port": 80,
+		}},
+	}
+
+	status, data := request(t, http.MethodPost, server.api.URL+"/v1/projects/my-app/apply", spec, token)
+	if status != http.StatusAccepted {
+		t.Fatalf("apply status = %d: %s", status, data)
+	}
+	var first struct {
+		DeploymentID string `json:"deployment_id"`
+	}
+	if err := json.Unmarshal(data, &first); err != nil {
+		t.Fatal(err)
+	}
+	waitDeployment(t, server, first.DeploymentID, token)
+
+	status, data = request(t, http.MethodPost, server.api.URL+"/v1/projects/my-app/apply", spec, token)
+	if status != http.StatusOK {
+		t.Fatalf("unchanged status = %d: %s", status, data)
+	}
+	var unchanged struct {
+		DeploymentID string `json:"deployment_id"`
+		Unchanged    bool   `json:"unchanged"`
+	}
+	if err := json.Unmarshal(data, &unchanged); err != nil {
+		t.Fatal(err)
+	}
+	if !unchanged.Unchanged || unchanged.DeploymentID != first.DeploymentID {
+		t.Fatalf("unchanged = %#v", unchanged)
+	}
+
+	status, data = request(t, http.MethodPost, server.api.URL+"/v1/projects/my-app/apply?force=1", spec, token)
+	if status != http.StatusAccepted {
+		t.Fatalf("forced status = %d: %s", status, data)
+	}
+	var forced struct {
+		DeploymentID string `json:"deployment_id"`
+	}
+	if err := json.Unmarshal(data, &forced); err != nil {
+		t.Fatal(err)
+	}
+	if forced.DeploymentID == first.DeploymentID {
+		t.Fatal("force did not create a new deployment")
+	}
+	waitDeployment(t, server, forced.DeploymentID, token)
+}
+
+func TestApplyRejectsActiveDeployment(t *testing.T) {
+	server := newTestServer(t)
+	token := createToken(t, server, []string{"deploy", "read"})
+	spec := config.Config{
+		Version: 1, Project: "my-app",
+		Services: map[string]config.Service{"web": {
+			Image: "nginx", Restart: "unless-stopped", Strategy: "rolling",
+		}},
+	}
+	if _, err := server.state.ApplyProject("my-app", spec); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{
+		"version": 1, "project": "my-app",
+		"services": map[string]any{"web": map[string]any{"image": "nginx"}},
+	}
+	status, data := request(t, http.MethodPost, server.api.URL+"/v1/projects/my-app/apply", body, token)
+	if status != http.StatusConflict {
+		t.Fatalf("status = %d: %s", status, data)
+	}
+}
+
+func TestClientAddressUsesNearestProxy(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("x-forwarded-for", "203.0.113.9, 198.51.100.7")
+	if got := clientAddress(req); got != "198.51.100.7" {
+		t.Fatalf("client address = %q", got)
+	}
+	req.Header.Del("x-forwarded-for")
+	if got := clientAddress(req); got != "127.0.0.1" {
+		t.Fatalf("remote address = %q", got)
+	}
+}
+
+type panicRuntime struct{ *fakeRuntime }
+
+func (p *panicRuntime) EnsureNetwork(context.Context, string) error { panic("boom") }
+
+func TestDeployAsyncRecoversPanic(t *testing.T) {
+	dir := t.TempDir()
+	store, err := state.Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	runtimeClient := &panicRuntime{fakeRuntime: &fakeRuntime{}}
+	deployerClient, err := deployer.New(deployer.Options{
+		State: store, Runtime: runtimeClient,
+		SecretRoot: filepath.Join(dir, "secrets"), SecretRunRoot: filepath.Join(dir, "run"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New(store, "test", false, deployerClient, runtimeClient,
+		secrets.NewStore(filepath.Join(dir, "secrets")), "", nil)
+	spec := config.Config{
+		Version: 1, Project: "my-app",
+		Services: map[string]config.Service{"web": {
+			Image: "nginx", Restart: "unless-stopped", Strategy: "rolling",
+		}},
+	}
+	deployment, err := store.ApplyProject("my-app", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler.deployAsync("my-app", spec, deployment.ID, nil)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		current, err := store.GetDeployment(deployment.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.Status == "failed" {
+			if current.Error == nil || !strings.Contains(*current.Error, "panicked") {
+				t.Fatalf("error = %v", current.Error)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("deployment did not fail after a panic")
 }
 
 func TestSecretsOverAdmin(t *testing.T) {

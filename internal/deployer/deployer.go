@@ -306,11 +306,8 @@ func (d *Deployer) Deploy(ctx context.Context, project string, spec config.Confi
 		d.cleanupSecretCopies(strings.TrimPrefix(old.Name, "/"))
 	}
 
-	if err := d.state.UpdateDeployment(deploymentID, "succeeded", nil); err != nil {
+	if err := d.state.SucceedDeployment(deploymentID); err != nil {
 		return fail(err)
-	}
-	if err := d.state.MarkProjectStarted(project); err != nil {
-		d.logger.Warn("could not clear stopped state", "project", project, "error", err)
 	}
 	d.prune(project)
 	return nil

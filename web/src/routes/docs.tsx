@@ -100,12 +100,17 @@ hardvoxel status`}</CodeBlock>
             check, switches the Caddy route, drains the previous container, and then removes it. A
             failed health check leaves the previous version serving.
           </p>
+          <p className="mt-4 text-sm text-muted-foreground">
+            If the spec is unchanged and the current deployment succeeded, <code>up</code> returns
+            without redeploying. Use <code>--force</code> to pull and redeploy anyway, including
+            when the config uses a moving tag such as <code>latest</code>.
+          </p>
 
           <h2 className="display mt-16 text-3xl">Commands</h2>
           <dl className="mt-6 space-y-3 text-sm text-muted-foreground">
             {[
               ["login <url>", "Store a server URL and token locally."],
-              ["up", "Apply hardvoxel.json and wait for the deployment."],
+              ["up [--force]", "Apply hardvoxel.json; skip unchanged, or force a redeploy."],
               ["status", "Show the project and latest deployment."],
               ["deployments", "List deployment snapshots."],
               ["logs <service>", "Follow one service's logs."],

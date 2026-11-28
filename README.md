@@ -137,6 +137,10 @@ hardvoxel stop
 hardvoxel down
 ```
 
+`up` skips the deploy when the spec is unchanged and the current deployment succeeded. Use
+`hardvoxel up --force` to pull and redeploy anyway, including when the config uses a moving tag
+such as `latest`.
+
 For Caddy, systemd units, and the control-plane bootstrap, see
 [`deploy/caddy/README.md`](deploy/caddy/README.md).
 

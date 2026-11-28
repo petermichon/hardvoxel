@@ -110,6 +110,22 @@ func TestComputeRoutesSkipsUnfinishedDeployment(t *testing.T) {
 	}
 }
 
+func TestComputeRoutesSkipsStoppedProject(t *testing.T) {
+	projects := []Project{
+		{Name: "alpha", Stopped: true, Spec: config.Config{Project: "alpha", Services: map[string]config.Service{"web": service("a.test", 80)}}},
+	}
+	containers := map[string][]runtime.ContainerInfo{
+		"alpha": {{ID: "a", Created: "2026-01-01", State: running(), Config: labels("web", "good"), NetworkSettings: ports("18080")}},
+	}
+	routes, err := ComputeRoutes(projects, containers, map[string]string{"good": "succeeded"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(routes) != 0 {
+		t.Fatalf("stopped project was routed: %#v", routes)
+	}
+}
+
 func TestComputeRoutesRejectsDuplicateDomain(t *testing.T) {
 	projects := []Project{
 		{Name: "alpha", Spec: config.Config{Project: "alpha", Services: map[string]config.Service{"web": service("same.test", 80)}}},

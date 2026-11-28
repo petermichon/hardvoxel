@@ -89,7 +89,7 @@ func helpText() string {
 
 Usage:
   hardvoxel login <url> [--server <name>] [--ssh <user@host>]
-  hardvoxel up [--config <file>] [--server <name>] [--json]
+  hardvoxel up [--config <file>] [--server <name>] [--force] [--json]
   hardvoxel status [project] [--server <name>] [--json]
   hardvoxel deployments [project] [--server <name>] [--json]
   hardvoxel logs <service> [--project <name>] [--no-follow] [--server <name>]
@@ -115,6 +115,7 @@ Options:
   --server <name>           Saved server to use
   --json                    Machine-readable output
   --project <name>          Project for logs/status
+  --force                   Redeploy even when the spec is unchanged
   --follow / --no-follow    Follow logs (default: follow)
   --ssh <target>            SSH target for admin commands
   --admin-socket <path>     Local admin socket (default: ` + defaultAdminSocket + `)
@@ -199,15 +200,27 @@ func up(ctx context.Context, flags Flags, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	data, err := client.Do(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(spec.Project)+"/apply", spec)
+	path := "/v1/projects/" + url.PathEscape(spec.Project) + "/apply"
+	if flags.Force {
+		path += "?force=1"
+	}
+	data, err := client.Do(ctx, http.MethodPost, path, spec)
 	if err != nil {
 		return err
 	}
 	var applied struct {
 		DeploymentID string `json:"deployment_id"`
+		Unchanged    bool   `json:"unchanged"`
 	}
 	if err := json.Unmarshal(data, &applied); err != nil {
 		return err
+	}
+	if applied.Unchanged {
+		if flags.JSON {
+			return printRawJSON(out, data)
+		}
+		fmt.Fprintf(out, "Unchanged %s\n", spec.Project)
+		return nil
 	}
 	if !flags.JSON {
 		fmt.Fprintf(out, "Deploying %s to %s\n", spec.Project, client.Server.URL)
@@ -248,9 +261,10 @@ func status(ctx context.Context, args []string, flags Flags, out io.Writer) erro
 	}
 
 	var record struct {
-		Project   string        `json:"project"`
-		Spec      config.Config `json:"spec"`
-		StoppedAt *string       `json:"stopped_at"`
+		Project             string        `json:"project"`
+		Spec                config.Config `json:"spec"`
+		StoppedAt           *string       `json:"stopped_at"`
+		CurrentDeploymentID *string       `json:"current_deployment_id"`
 	}
 	if err := json.Unmarshal(recordData, &record); err != nil {
 		return err
@@ -269,6 +283,11 @@ func status(ctx context.Context, args []string, flags Flags, out io.Writer) erro
 	fmt.Fprintf(out, "%s  %s\n", record.Project, client.Server.URL)
 	if record.StoppedAt != nil {
 		fmt.Fprintf(out, "  state       stopped  %s\n", *record.StoppedAt)
+	}
+	if record.CurrentDeploymentID == nil {
+		fmt.Fprintln(out, "  current     none")
+	} else {
+		fmt.Fprintf(out, "  current     %s\n", *record.CurrentDeploymentID)
 	}
 	if len(deployments.Deployments) == 0 {
 		fmt.Fprintln(out, "  deployment  none")

@@ -102,6 +102,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"}, nil)
 }
 
+// deployAsync runs a deployment without blocking the request. A panic is
+// contained so a bad deploy cannot take down the daemon.
+func (h *Handler) deployAsync(project string, spec config.Config, deploymentID string, images map[string]string) {
+	go func() {
+		defer func() {
+			if value := recover(); value != nil {
+				h.Logger.Error("deployment panicked", "deployment", deploymentID, "panic", value)
+				message := fmt.Sprintf("deployment panicked: %v", value)
+				_ = h.State.UpdateDeployment(deploymentID, "failed", &message)
+				if err := h.Deployer.Reconcile(context.Background()); err != nil {
+					h.Logger.Warn("could not restore routes after a deployment panic", "error", err)
+				}
+			}
+		}()
+		if err := h.Deployer.Deploy(context.Background(), project, spec, deploymentID, images); err != nil {
+			h.Logger.Error("deployment failed", "deployment", deploymentID, "error", err)
+		}
+	}()
+}
+
 func splitPath(path string) []string {
 	trimmed := strings.Trim(path, "/")
 	if trimmed == "" {
@@ -188,21 +208,34 @@ func (h *Handler) handleAPI(w http.ResponseWriter, r *http.Request, parts []stri
 		if conflict := h.domainConflict(project, spec); conflict != nil {
 			return fail(http.StatusConflict, fmt.Sprintf("domain %q is already used by project %q", conflict.Domain, conflict.Project))
 		}
+		if h.Deployer == nil {
+			return fail(http.StatusInternalServerError, "deployer is not configured")
+		}
+		if r.URL.Query().Get("force") != "1" {
+			current, err := h.State.UnchangedDeployment(project, state.SpecHash(spec))
+			if err != nil {
+				return err
+			}
+			if current != nil {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"deployment_id": current.ID,
+					"project":       project,
+					"status":        current.Status,
+					"unchanged":     true,
+				}, nil)
+				return nil
+			}
+		}
 
 		deployment, err := h.State.ApplyProject(project, spec)
+		if errors.Is(err, state.ErrDeploymentInProgress) {
+			return fail(http.StatusConflict, "a deployment is already in progress for this project")
+		}
 		if err != nil {
 			return err
 		}
 		h.audit(stringPtr(token.Name), "deployment.apply", stringPtr(project), &deployment.ID)
-
-		if h.Deployer == nil {
-			return fail(http.StatusInternalServerError, "deployer is not configured")
-		}
-		go func() {
-			if err := h.Deployer.Deploy(context.Background(), project, spec, deployment.ID, nil); err != nil {
-				h.Logger.Error("deployment failed", "deployment", deployment.ID, "error", err)
-			}
-		}()
+		h.deployAsync(project, spec, deployment.ID, nil)
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"deployment_id": deployment.ID,
 			"project":       project,
@@ -317,15 +350,14 @@ func (h *Handler) handleAPI(w http.ResponseWriter, r *http.Request, parts []stri
 				return fail(http.StatusInternalServerError, "deployer is not configured")
 			}
 			deployment, err := h.State.CreateDeployment(project, target.Spec)
+			if errors.Is(err, state.ErrDeploymentInProgress) {
+				return fail(http.StatusConflict, "a deployment is already in progress for this project")
+			}
 			if err != nil {
 				return err
 			}
 			h.audit(stringPtr(token.Name), "deployment.rollback", stringPtr(project), stringPtr(deployment.ID+" <- "+body.DeploymentID))
-			go func() {
-				if err := h.Deployer.Deploy(context.Background(), project, target.Spec, deployment.ID, target.ImageDigests); err != nil {
-					h.Logger.Error("rollback failed", "deployment", deployment.ID, "error", err)
-				}
-			}()
+			h.deployAsync(project, target.Spec, deployment.ID, target.ImageDigests)
 			writeJSON(w, http.StatusAccepted, map[string]any{
 				"deployment_id": deployment.ID,
 				"project":       project,
@@ -845,7 +877,12 @@ func (h *Handler) failAuth(address, detail string) {
 
 func clientAddress(r *http.Request) string {
 	if forwarded := r.Header.Get("x-forwarded-for"); forwarded != "" {
-		return strings.TrimSpace(strings.Split(forwarded, ",")[0])
+		values := strings.Split(forwarded, ",")
+		for index := len(values) - 1; index >= 0; index-- {
+			if value := strings.TrimSpace(values[index]); value != "" {
+				return value
+			}
+		}
 	}
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return host

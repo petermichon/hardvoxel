@@ -1,6 +1,9 @@
 package state
 
 import (
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -120,6 +123,212 @@ func TestTokens(t *testing.T) {
 	found, _ = store.FindToken(token.ID)
 	if found.RevokedAt == nil {
 		t.Fatal("token should be revoked")
+	}
+}
+
+func testSpecWithImage(image string) config.Config {
+	spec := testSpec()
+	service := spec.Services["web"]
+	service.Image = image
+	spec.Services["web"] = service
+	return spec
+}
+
+func TestSucceedDeploymentPublishesCurrent(t *testing.T) {
+	store := openTest(t)
+	firstSpec := testSpecWithImage("nginx:1.27-alpine")
+	first, err := store.ApplyProject("my-app", firstSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SucceedDeployment(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	project, err := store.GetProject("my-app")
+	if err != nil || project == nil {
+		t.Fatalf("project = %v, err = %v", project, err)
+	}
+	if project.CurrentDeploymentID == nil || *project.CurrentDeploymentID != first.ID {
+		t.Fatalf("current deployment = %v", project.CurrentDeploymentID)
+	}
+	if project.Spec.Services["web"].Image != "nginx:1.27-alpine" {
+		t.Fatalf("spec = %#v", project.Spec)
+	}
+
+	secondSpec := testSpecWithImage("nginx:1.28-alpine")
+	second, err := store.ApplyProject("my-app", secondSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := "boom"
+	if err := store.UpdateDeployment(second.ID, "failed", &message); err != nil {
+		t.Fatal(err)
+	}
+	project, err = store.GetProject("my-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.Spec.Services["web"].Image != "nginx:1.27-alpine" {
+		t.Fatalf("failed spec was published: %#v", project.Spec)
+	}
+	if project.CurrentDeploymentID == nil || *project.CurrentDeploymentID != first.ID {
+		t.Fatalf("current deployment changed after failure: %v", project.CurrentDeploymentID)
+	}
+
+	rollback, err := store.CreateDeployment("my-app", secondSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SucceedDeployment(rollback.ID); err != nil {
+		t.Fatal(err)
+	}
+	project, err = store.GetProject("my-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.Spec.Services["web"].Image != "nginx:1.28-alpine" {
+		t.Fatalf("rollback spec was not published: %#v", project.Spec)
+	}
+	if project.CurrentDeploymentID == nil || *project.CurrentDeploymentID != rollback.ID {
+		t.Fatalf("current deployment = %v", project.CurrentDeploymentID)
+	}
+}
+
+func TestUnchangedDeployment(t *testing.T) {
+	store := openTest(t)
+	spec := testSpec()
+	if current, err := store.UnchangedDeployment("my-app", SpecHash(spec)); err != nil || current != nil {
+		t.Fatalf("unexpected current: %v, err = %v", current, err)
+	}
+
+	first, err := store.ApplyProject("my-app", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SucceedDeployment(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	current, err := store.UnchangedDeployment("my-app", SpecHash(spec))
+	if err != nil || current == nil || current.ID != first.ID {
+		t.Fatalf("current = %v, err = %v", current, err)
+	}
+
+	second, err := store.ApplyProject("my-app", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current, err := store.UnchangedDeployment("my-app", SpecHash(spec)); err != nil || current != nil {
+		t.Fatalf("pending deployment must block unchanged: %v, err = %v", current, err)
+	}
+	if err := store.SucceedDeployment(second.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	changed := testSpecWithImage("nginx:1.28-alpine")
+	if current, err := store.UnchangedDeployment("my-app", SpecHash(changed)); err != nil || current != nil {
+		t.Fatalf("changed spec must deploy: %v, err = %v", current, err)
+	}
+
+	failed, err := store.ApplyProject("my-app", changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := "boom"
+	if err := store.UpdateDeployment(failed.ID, "failed", &message); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := store.UnchangedDeployment("my-app", SpecHash(spec)); err != nil || current != nil {
+		t.Fatalf("failed deployment must block unchanged: %v, err = %v", current, err)
+	}
+
+	if err := store.MarkProjectStopped("my-app"); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := store.UnchangedDeployment("my-app", SpecHash(spec)); err != nil || current != nil {
+		t.Fatalf("stopped project must deploy: %v, err = %v", current, err)
+	}
+}
+
+func TestMigrationBackfillsCurrent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	desired := testSpecWithImage("nginx:failed")
+	succeeded := testSpecWithImage("nginx:current")
+	desiredJSON, _ := json.Marshal(desired)
+	succeededJSON, _ := json.Marshal(succeeded)
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements := []string{
+		`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+		`CREATE TABLE projects (name TEXT PRIMARY KEY, spec_json TEXT NOT NULL, spec_hash TEXT NOT NULL, updated_at TEXT NOT NULL, stopped_at TEXT)`,
+		`CREATE TABLE deployments (id TEXT PRIMARY KEY, project TEXT NOT NULL, spec_json TEXT NOT NULL, image_digests_json TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, finished_at TEXT, error TEXT)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(
+		`INSERT INTO meta (key, value) VALUES ('schema_version', '2')`,
+	); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(
+		`INSERT INTO projects (name, spec_json, spec_hash, updated_at) VALUES ('my-app', ?, ?, '2026-01-01T00:00:00Z')`,
+		string(desiredJSON), hashJSON(string(desiredJSON)),
+	); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(
+		`INSERT INTO deployments (id, project, spec_json, status, created_at) VALUES ('dep-1', 'my-app', ?, 'succeeded', '2026-01-01T00:00:00Z')`,
+		string(succeededJSON),
+	); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	project, err := store.GetProject("my-app")
+	if err != nil || project == nil {
+		t.Fatalf("project = %v, err = %v", project, err)
+	}
+	if project.CurrentDeploymentID == nil || *project.CurrentDeploymentID != "dep-1" {
+		t.Fatalf("current deployment = %v", project.CurrentDeploymentID)
+	}
+	if project.Spec.Services["web"].Image != "nginx:current" {
+		t.Fatalf("current spec = %#v", project.Spec)
+	}
+}
+
+func TestApplyRejectsConcurrentDeployment(t *testing.T) {
+	store := openTest(t)
+	first, err := store.ApplyProject("my-app", testSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ApplyProject("my-app", testSpec()); !errors.Is(err, ErrDeploymentInProgress) {
+		t.Fatalf("second apply error = %v", err)
+	}
+	if _, err := store.CreateDeployment("my-app", testSpec()); !errors.Is(err, ErrDeploymentInProgress) {
+		t.Fatalf("concurrent rollback error = %v", err)
+	}
+	if err := store.UpdateDeployment(first.ID, "failed", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ApplyProject("my-app", testSpec()); err != nil {
+		t.Fatalf("apply after failure: %v", err)
 	}
 }
 

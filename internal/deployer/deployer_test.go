@@ -139,12 +139,20 @@ func TestDeployRoutesAndRemovesOld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := deployer.Deploy(context.Background(), "my-app", specFor("my-app", "app.example.com"), deployment.ID, nil); err != nil {
+	spec := specFor("my-app", "app.example.com")
+	if err := deployer.Deploy(context.Background(), "my-app", spec, deployment.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	updated, _ := store.GetDeployment(deployment.ID)
 	if updated.Status != "succeeded" {
 		t.Fatalf("status = %s", updated.Status)
+	}
+	project, _ := store.GetProject("my-app")
+	if project == nil || project.CurrentDeploymentID == nil || *project.CurrentDeploymentID != deployment.ID {
+		t.Fatalf("current project = %#v", project)
+	}
+	if project.Spec.Services["web"].Domain == nil || *project.Spec.Services["web"].Domain != "app.example.com" {
+		t.Fatalf("current spec = %#v", project.Spec)
 	}
 	if !reflect.DeepEqual(routeIngress.routes, []ingress.Route{{Host: "app.example.com", Upstream: "127.0.0.1:18080"}}) {
 		t.Fatalf("routes = %#v", routeIngress.routes)

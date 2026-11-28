@@ -31,6 +31,16 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
+func TestParseForce(t *testing.T) {
+	flags, positional, err := ParseArgs([]string{"up", "--force"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(positional) != 1 || positional[0] != "up" || !flags.Force {
+		t.Fatalf("flags = %#v, positional = %#v", flags, positional)
+	}
+}
+
 func TestNormalizeURL(t *testing.T) {
 	value, err := NormalizeURL("deploy.example.com")
 	if err != nil || value != "https://deploy.example.com" {

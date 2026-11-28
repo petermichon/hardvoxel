@@ -356,16 +356,24 @@ record the deployment
 The old version serves until the new one is healthy and routed. A bad image never takes the
 application down.
 
+An apply records the desired spec with the deployment, but only publishes it as the project's
+current spec after success. A failed apply leaves the previous spec and routes current. When the
+desired spec matches the current spec and no newer attempt is pending or failed, `up` returns the
+current deployment without redeploying; `--force` bypasses that check. Only one deployment per
+project may be pending or running; a second apply returns 409 until it finishes.
+
 `rollback` deploys an older snapshot as a new current deployment, using the same health-gated
 sequence.
 
 ## Deployments and rollback
 
-Every `apply` creates an immutable deployment: the spec, image digests, non-secret environment,
-secret names, routes, resources, health checks, and result.
+Every new apply creates an immutable deployment: the spec, image digests, non-secret environment,
+secret names, routes, resources, health checks, and result. An unchanged apply returns the current
+deployment without creating a new one.
 
-`rollback` creates a new deployment from an older snapshot and makes it current. The next `apply`
-creates a new deployment from the file and moves forward. There is no separate pin or override mode.
+`rollback` creates a new deployment from an older snapshot and makes it current. The next changed
+`apply` creates a new deployment from the file and moves forward. There is no separate pin or
+override mode.
 
 Snapshots do not include volumes, database contents, migrations, external services, or secret
 values. Those remain the operator's responsibility.

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 	"github.com/petermichon/hardvoxel/internal/decision"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 const timestampFormat = "2006-01-02T15:04:05.000000000Z07:00"
 
@@ -34,7 +35,9 @@ CREATE TABLE IF NOT EXISTS projects (
   spec_json TEXT NOT NULL,
   spec_hash TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  stopped_at TEXT
+  stopped_at TEXT,
+  current_spec_json TEXT,
+  current_deployment_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS deployments (
@@ -75,13 +78,14 @@ CREATE INDEX IF NOT EXISTS audit_created
   ON audit(created_at DESC);
 `
 
-// Project is the last applied spec for a project.
+// Project is the current successful spec for a project.
 type Project struct {
-	Project   string        `json:"project"`
-	Spec      config.Config `json:"spec"`
-	SpecHash  string        `json:"spec_hash"`
-	UpdatedAt string        `json:"updated_at"`
-	StoppedAt *string       `json:"stopped_at"`
+	Project             string        `json:"project"`
+	Spec                config.Config `json:"spec"`
+	SpecHash            string        `json:"spec_hash"`
+	UpdatedAt           string        `json:"updated_at"`
+	StoppedAt           *string       `json:"stopped_at"`
+	CurrentDeploymentID *string       `json:"current_deployment_id"`
 }
 
 // Deployment is an immutable snapshot of an apply or rollback.
@@ -178,6 +182,32 @@ func (s *Store) migrate() error {
 			}
 		}
 	}
+	if current < 3 {
+		if !hasColumn(tx, "projects", "current_spec_json") {
+			if _, err := tx.Exec("ALTER TABLE projects ADD COLUMN current_spec_json TEXT"); err != nil {
+				return err
+			}
+		}
+		if !hasColumn(tx, "projects", "current_deployment_id") {
+			if _, err := tx.Exec("ALTER TABLE projects ADD COLUMN current_deployment_id TEXT"); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`
+			UPDATE projects SET
+			  current_spec_json = COALESCE(current_spec_json, (
+			    SELECT spec_json FROM deployments
+			    WHERE project = projects.name AND status = 'succeeded'
+			    ORDER BY created_at DESC, rowid DESC LIMIT 1
+			  )),
+			  current_deployment_id = COALESCE(current_deployment_id, (
+			    SELECT id FROM deployments
+			    WHERE project = projects.name AND status = 'succeeded'
+			    ORDER BY created_at DESC, rowid DESC LIMIT 1
+			  ))`); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(
 		`INSERT INTO meta (key, value) VALUES ('schema_version', ?)
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -223,16 +253,47 @@ func now() string {
 
 func hashSpec(spec config.Config) string {
 	data, _ := json.Marshal(spec)
-	sum := sha256.Sum256(data)
+	return hashJSON(string(data))
+}
+
+func hashJSON(data string) string {
+	sum := sha256.Sum256([]byte(data))
 	return hex.EncodeToString(sum[:])
 }
 
+// SpecHash returns the stable hash used for unchanged-deployment checks.
+func SpecHash(spec config.Config) string {
+	return hashSpec(spec)
+}
+
+var ErrDeploymentInProgress = errors.New("deployment already in progress")
+
+func ensureNoActiveDeployment(tx *sql.Tx, project string) error {
+	var count int
+	if err := tx.QueryRow(
+		`SELECT COUNT(*) FROM deployments
+		 WHERE project = ? AND status IN ('pending', 'running')`, project,
+	).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrDeploymentInProgress
+	}
+	return nil
+}
+
+// ApplyProject records the desired spec and creates a deployment. The current
+// spec is only published after the deployment succeeds.
 func (s *Store) ApplyProject(project string, spec config.Config) (*Deployment, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+
+	if err := ensureNoActiveDeployment(tx, project); err != nil {
+		return nil, err
+	}
 
 	data, err := json.Marshal(spec)
 	if err != nil {
@@ -285,38 +346,66 @@ func (s *Store) CreateDeployment(project string, spec config.Config) (*Deploymen
 		Status:       "pending",
 		CreatedAt:    now(),
 	}
-	if _, err := s.db.Exec(
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := ensureNoActiveDeployment(tx, project); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(
 		`INSERT INTO deployments (id, project, spec_json, status, created_at)
 		 VALUES (?, ?, ?, ?, ?)`,
 		deployment.ID, project, string(data), deployment.Status, deployment.CreatedAt,
 	); err != nil {
 		return nil, err
 	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return deployment, nil
 }
 
 func (s *Store) GetProject(project string) (*Project, error) {
-	var record Project
-	var specJSON string
-	err := s.db.QueryRow(
-		`SELECT name, spec_json, spec_hash, updated_at, stopped_at
+	row := s.db.QueryRow(
+		`SELECT name, spec_json, updated_at, stopped_at, current_spec_json, current_deployment_id
 		 FROM projects WHERE name = ?`, project,
-	).Scan(&record.Project, &specJSON, &record.SpecHash, &record.UpdatedAt, &record.StoppedAt)
+	)
+	record, err := scanProject(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
-	if err != nil {
+	return record, err
+}
+
+func scanProject(scanner interface{ Scan(...any) error }) (*Project, error) {
+	var record Project
+	var desiredJSON string
+	var currentJSON, currentID sql.NullString
+	if err := scanner.Scan(
+		&record.Project, &desiredJSON, &record.UpdatedAt, &record.StoppedAt,
+		&currentJSON, &currentID,
+	); err != nil {
 		return nil, err
+	}
+	specJSON := desiredJSON
+	if currentJSON.Valid {
+		specJSON = currentJSON.String
 	}
 	if err := json.Unmarshal([]byte(specJSON), &record.Spec); err != nil {
 		return nil, err
+	}
+	record.SpecHash = hashJSON(specJSON)
+	if currentID.Valid {
+		record.CurrentDeploymentID = &currentID.String
 	}
 	return &record, nil
 }
 
 func (s *Store) ListProjects() ([]Project, error) {
 	rows, err := s.db.Query(
-		`SELECT name, spec_json, spec_hash, updated_at, stopped_at
+		`SELECT name, spec_json, updated_at, stopped_at, current_spec_json, current_deployment_id
 		 FROM projects ORDER BY name`,
 	)
 	if err != nil {
@@ -326,15 +415,11 @@ func (s *Store) ListProjects() ([]Project, error) {
 
 	var projects []Project
 	for rows.Next() {
-		var record Project
-		var specJSON string
-		if err := rows.Scan(&record.Project, &specJSON, &record.SpecHash, &record.UpdatedAt, &record.StoppedAt); err != nil {
+		record, err := scanProject(rows)
+		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(specJSON), &record.Spec); err != nil {
-			return nil, err
-		}
-		projects = append(projects, record)
+		projects = append(projects, *record)
 	}
 	return projects, rows.Err()
 }
@@ -344,9 +429,77 @@ func (s *Store) MarkProjectStopped(project string) error {
 	return err
 }
 
-func (s *Store) MarkProjectStarted(project string) error {
-	_, err := s.db.Exec("UPDATE projects SET stopped_at = NULL WHERE name = ?", project)
-	return err
+// SucceedDeployment marks a deployment as succeeded and publishes its spec as
+// the project's current spec in the same transaction.
+func (s *Store) SucceedDeployment(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var project, specJSON string
+	if err := tx.QueryRow(
+		`SELECT project, spec_json FROM deployments WHERE id = ?`, id,
+	).Scan(&project, &specJSON); err != nil {
+		if err == sql.ErrNoRows {
+			return fmt.Errorf("deployment %s not found", id)
+		}
+		return err
+	}
+
+	finished := now()
+	if _, err := tx.Exec(
+		`UPDATE deployments SET status = 'succeeded', error = NULL, finished_at = ? WHERE id = ?`,
+		finished, id,
+	); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO projects (name, spec_json, spec_hash, updated_at, stopped_at, current_spec_json, current_deployment_id)
+		 VALUES (?, ?, ?, ?, NULL, ?, ?)
+		 ON CONFLICT(name) DO UPDATE SET
+		   spec_json = excluded.spec_json,
+		   spec_hash = excluded.spec_hash,
+		   current_spec_json = excluded.current_spec_json,
+		   current_deployment_id = excluded.current_deployment_id,
+		   updated_at = excluded.updated_at,
+		   stopped_at = NULL`,
+		project, specJSON, hashJSON(specJSON), finished, specJSON, id,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// UnchangedDeployment returns the current deployment when the project already
+// runs the requested spec and no newer attempt is pending or failed.
+func (s *Store) UnchangedDeployment(project, specHash string) (*Deployment, error) {
+	var currentID, currentSpec, stoppedAt sql.NullString
+	err := s.db.QueryRow(
+		`SELECT current_deployment_id, current_spec_json, stopped_at
+		 FROM projects WHERE name = ?`, project,
+	).Scan(&currentID, &currentSpec, &stoppedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !currentID.Valid || !currentSpec.Valid || stoppedAt.Valid {
+		return nil, nil
+	}
+	if hashJSON(currentSpec.String) != specHash {
+		return nil, nil
+	}
+	latest, err := s.LatestDeployment(project)
+	if err != nil {
+		return nil, err
+	}
+	if latest == nil || latest.ID != currentID.String || latest.Status != "succeeded" {
+		return nil, nil
+	}
+	return latest, nil
 }
 
 func scanDeployment(scanner interface{ Scan(...any) error }) (*Deployment, error) {
@@ -382,6 +535,20 @@ func (s *Store) GetDeployment(id string) (*Deployment, error) {
 	row := s.db.QueryRow(
 		`SELECT id, project, spec_json, image_digests_json, status, created_at, finished_at, error
 		 FROM deployments WHERE id = ?`, id,
+	)
+	record, err := scanDeployment(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return record, err
+}
+
+func (s *Store) LatestDeployment(project string) (*Deployment, error) {
+	row := s.db.QueryRow(
+		`SELECT id, project, spec_json, image_digests_json, status, created_at, finished_at, error
+		 FROM deployments
+		 WHERE project = ?
+		 ORDER BY created_at DESC, rowid DESC LIMIT 1`, project,
 	)
 	record, err := scanDeployment(row)
 	if err == sql.ErrNoRows {
@@ -484,6 +651,13 @@ func (s *Store) PruneDeployments(project string, keep, maxAgeDays int, at time.T
 		return 0, nil
 	}
 
+	var currentID sql.NullString
+	if err := s.db.QueryRow(
+		`SELECT current_deployment_id FROM projects WHERE name = ?`, project,
+	).Scan(&currentID); err != nil && err != sql.ErrNoRows {
+		return 0, err
+	}
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
@@ -492,6 +666,9 @@ func (s *Store) PruneDeployments(project string, keep, maxAgeDays int, at time.T
 
 	removed := 0
 	for _, id := range prunable {
+		if currentID.Valid && id == currentID.String {
+			continue
+		}
 		result, err := tx.Exec("DELETE FROM deployments WHERE id = ?", id)
 		if err != nil {
 			return 0, err

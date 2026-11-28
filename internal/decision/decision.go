@@ -161,6 +161,9 @@ func ComputeRoutes(projects []Project, containers map[string][]runtime.Container
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Name < ordered[j].Name })
 
 	for _, project := range ordered {
+		if project.Stopped {
+			continue
+		}
 		filtered := make([]runtime.ContainerInfo, 0, len(containers[project.Name]))
 		for _, container := range containers[project.Name] {
 			if ContainerIsRoutable(container, deploymentStatus) {

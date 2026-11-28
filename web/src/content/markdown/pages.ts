@@ -90,10 +90,12 @@ hardvoxel status
 
 Hardvoxel pulls the image, starts the container without a route, waits for the health check, switches the Caddy route, drains the previous container, and then removes it. A failed health check leaves the previous version serving.
 
+If the spec is unchanged and the current deployment succeeded, up returns without redeploying. Use --force to pull and redeploy anyway, including when the config uses a moving tag such as latest.
+
 ## Commands
 
 - login <url>: store a server URL and token locally.
-- up: apply hardvoxel.json and wait for the deployment.
+- up [--force]: apply hardvoxel.json; skip unchanged, or force a redeploy.
 - status: show the project and latest deployment.
 - deployments: list deployment snapshots.
 - logs <service>: follow one service's logs.
