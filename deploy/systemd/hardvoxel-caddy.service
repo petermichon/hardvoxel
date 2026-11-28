@@ -10,7 +10,7 @@ User=hardvoxel
 Group=hardvoxel
 Environment=XDG_DATA_HOME=/var/lib/hardvoxel-caddy
 Environment=XDG_CONFIG_HOME=/var/lib/hardvoxel-caddy
-ExecStart=/usr/bin/caddy run --config /etc/hardvoxel/caddy.json --resume
+ExecStart=/usr/local/bin/caddy run --config /etc/hardvoxel/caddy.json --resume
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=30

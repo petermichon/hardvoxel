@@ -8,7 +8,7 @@ Wants=network-online.target docker.service
 Type=simple
 User=root
 Group=hardvoxel
-Environment=HARDVOXEL_DOCKER=docker
+EnvironmentFile=-/etc/hardvoxel/daemon.env
 ExecStart=/usr/local/bin/hardvoxel-daemon \
   --state /var/lib/hardvoxel/state.db \
   --api 127.0.0.1:8787 \

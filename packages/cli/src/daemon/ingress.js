@@ -43,7 +43,7 @@ export function createCaddyIngress(options = {}) {
     }
 
     const response = await fetchImpl(`${adminUrl}${path}`, {
-      method: "POST",
+      method: "PATCH",
       headers: { "content-type": "application/json" },
       body,
       signal: AbortSignal.timeout(10_000),
@@ -66,7 +66,7 @@ function postUnix(socketPath, path, body) {
       {
         socketPath,
         path,
-        method: "POST",
+        method: "PATCH",
         headers: {
           "content-type": "application/json",
           "content-length": Buffer.byteLength(body),

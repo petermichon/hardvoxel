@@ -251,6 +251,12 @@ export function createDeployer(options) {
             ...readEnvSecrets({ secretRoot, project, service }),
           };
 
+          const loopbackPorts = new Set();
+          if (service.domain && service.port) loopbackPorts.add(service.port);
+          if (service.healthcheck) {
+            loopbackPorts.add(service.healthcheck.port ?? service.port ?? 80);
+          }
+
           const id = await runtime.create({
             name,
             image: service.image,
@@ -265,9 +271,7 @@ export function createDeployer(options) {
             volumes: service.volumes ?? [],
             ports: [
               ...(service.ports ?? []),
-              ...(service.healthcheck
-                ? [`127.0.0.1::${service.healthcheck.port ?? service.port ?? 80}`]
-                : []),
+              ...[...loopbackPorts].map((port) => `127.0.0.1::${port}`),
             ],
             restart: service.restart ?? "unless-stopped",
             resources: service.resources ?? null,
@@ -295,9 +299,9 @@ export function createDeployer(options) {
             if (!service.domain) continue;
 
             const info = await runtime.inspect(item.id);
-            const ip = containerIp(info, networkName(project));
-            if (!ip) throw new DeployError(`no container IP found for ${item.name}`);
-            routes.push({ host: service.domain, upstream: `${ip}:${service.port}` });
+            const hostPort = publishedPort(info, service.port);
+            if (!hostPort) throw new DeployError(`no loopback port found for ${item.name}`);
+            routes.push({ host: service.domain, upstream: `127.0.0.1:${hostPort}` });
           }
           await ingress.setRoutes(routes);
         }
@@ -351,8 +355,8 @@ export function createDeployer(options) {
         const container = byService.get(serviceName);
         if (!container) continue;
 
-        const ip = containerIp(container, networkName(record.project));
-        if (ip) routes.push({ host: service.domain, upstream: `${ip}:${service.port}` });
+        const hostPort = publishedPort(container, service.port);
+        if (hostPort) routes.push({ host: service.domain, upstream: `127.0.0.1:${hostPort}` });
       }
     }
 

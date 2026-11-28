@@ -1,8 +1,8 @@
 # Architecture
 
 Status: **v1 target.** The alpha CLI is the foundation. The config schema, daemon skeleton, runtime
-adapter, health-gated deploy pipeline, Caddy bootstrap/supervision templates, and HTTPS CLI are in
-place; the installer and real-host TLS verification are not.
+adapter, health-gated deploy pipeline, Caddy bootstrap/supervision templates, HTTPS CLI, and
+installer script are in place; real-host install and TLS verification are not.
 
 ## Product contract
 
@@ -122,9 +122,9 @@ imageDigest(image)
   remote engines, or a multi-server agent.
 - One Docker network per project. Caddy is attached to each project network it serves.
 - Containers get stable aliases such as `hv-<project>-<service>`.
-- HTTP services do not publish public host ports. Only Caddy publishes 80/443.
-- When a service declares an HTTP healthcheck, a random `127.0.0.1` port is published for the
-  probe. It is loopback-only and is the only host-port exception for HTTP services.
+- HTTP services do not publish public host ports. They publish a random `127.0.0.1` port for
+  ingress and health checks. It is loopback-only and is the only host-port exception for HTTP
+  services.
 - Non-HTTP services may publish ports explicitly; the target default bind is `127.0.0.1`.
 - Health probes use the loopback port, so the project network does not need to be reachable from
   the host. The image's Docker `HEALTHCHECK` is used as a fallback when no spec healthcheck exists.
@@ -403,15 +403,15 @@ daemon's lifetime.
    │
    ▼
  Caddy
-   │  project network
+   │  127.0.0.1:<random>
    ▼
  app container :3000
 ```
 
 - Caddy routes by host: the control-plane hostname goes to the daemon; app hostnames go to project
   containers.
-- Caddy routes target the container's IP on the project network and the container port. The route
-  is re-applied on every deploy and on daemon boot.
+- Caddy routes target the service's loopback-published port, not the container IP. The route is
+  re-applied on every deploy and on daemon boot.
 - Stable aliases such as `hv-<project>-<service>` are used for service-to-service DNS, not for
   ingress.
 - The control-plane hostname must be separate from every app hostname.
@@ -433,7 +433,7 @@ daemon's lifetime.
 ## Security
 
 - Public surface: SSH, 80, and 443. Application ports are not published publicly. A random
-  loopback port may be published for health checks.
+  loopback port may be published for ingress and health checks.
 - The control plane is public on 443 with bearer-token auth. It is root-equivalent; treat every
   token as a root credential.
 - Tokens are high-entropy, hashed at rest, scoped, expiring, revocable, and shown once. Plaintext is

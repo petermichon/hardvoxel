@@ -12,7 +12,7 @@ control plane.
 
 ## Install
 
-Caddy must be installed as `/usr/bin/caddy`. Adjust the unit if your binary is elsewhere.
+Caddy must be installed as `/usr/local/bin/caddy`. Adjust the unit if your binary is elsewhere.
 
 ```bash
 sudo groupadd --system hardvoxel

@@ -65,7 +65,10 @@ function fakeRuntime({ containers = [], ip = "10.0.0.2" } = {}) {
       return {
         Id: id,
         State: { Running: true },
-        NetworkSettings: { Networks: { "hv-my-app": { IPAddress: ip } } },
+        NetworkSettings: {
+          Networks: { "hv-my-app": { IPAddress: ip } },
+          Ports: { "80/tcp": [{ HostIp: "127.0.0.1", HostPort: "18080" }] },
+        },
       };
     },
     async listContainers(project) {
@@ -116,7 +119,7 @@ describe("deployer", () => {
     expect(deployment.image_digests).toEqual({ web: "sha256:nginx:1.27-alpine" });
 
     expect(ingress.events).toEqual([
-      ["routes", [{ host: "app.example.com", upstream: "10.0.0.2:80" }]],
+      ["routes", [{ host: "app.example.com", upstream: "127.0.0.1:18080" }]],
     ]);
 
     expect(runtime.events.map(([name]) => name)).toEqual([
@@ -135,6 +138,7 @@ describe("deployer", () => {
     expect(create.labels["hardvoxel.project"]).toBe("my-app");
     expect(create.labels["hardvoxel.service"]).toBe("web");
     expect(create.aliases).toEqual(["hv-my-app-web"]);
+    expect(create.ports).toContain("127.0.0.1::80");
   });
 
   test("removes the new container and keeps the old one when health fails", async () => {
@@ -244,14 +248,20 @@ describe("deployer", () => {
           Created: "2026-01-02T00:00:00Z",
           State: { Running: true },
           Config: { Labels: { "hardvoxel.service": "web" } },
-          NetworkSettings: { Networks: { "hv-my-app": { IPAddress: "10.0.0.5" } } },
+          NetworkSettings: {
+            Networks: { "hv-my-app": { IPAddress: "10.0.0.5" } },
+            Ports: { "80/tcp": [{ HostIp: "127.0.0.1", HostPort: "18080" }] },
+          },
         },
         {
           Id: "old-id",
           Created: "2026-01-01T00:00:00Z",
           State: { Running: true },
           Config: { Labels: { "hardvoxel.service": "web" } },
-          NetworkSettings: { Networks: { "hv-my-app": { IPAddress: "10.0.0.4" } } },
+          NetworkSettings: {
+            Networks: { "hv-my-app": { IPAddress: "10.0.0.4" } },
+            Ports: { "80/tcp": [{ HostIp: "127.0.0.1", HostPort: "18081" }] },
+          },
         },
       ],
     });
@@ -262,7 +272,7 @@ describe("deployer", () => {
     await deployer.reconcile();
 
     expect(ingress.events).toEqual([
-      ["routes", [{ host: "app.example.com", upstream: "10.0.0.5:80" }]],
+      ["routes", [{ host: "app.example.com", upstream: "127.0.0.1:18080" }]],
     ]);
   });
 });

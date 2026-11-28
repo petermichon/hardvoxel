@@ -60,6 +60,32 @@ Open <http://localhost:8080>.
 `--local` uses the alpha direct-to-Docker path. The v1 control plane uses `login` and then `up`
 without `--local`.
 
+## Server install (v1 preview)
+
+On a fresh Linux server with rootful Docker or Podman:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+  sudo bash -s -- --control-host deploy.example.com
+```
+
+The installer downloads pinned Node.js and Caddy builds, verifies checksums, installs the daemon,
+CLI, systemd units, and the Caddy bootstrap, then starts both services.
+
+Point `deploy.example.com` at the server and open ports 80 and 443 before relying on TLS. Then
+create the first token:
+
+```bash
+sudo hardvoxel admin token create --name laptop
+```
+
+For production, pin a release ref:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+  sudo env HARDVOXEL_REF=v1.0.0 bash -s -- --control-host deploy.example.com
+```
+
 ## Daemon (v1 target)
 
 The daemon stores applied specs, deploys containers with a health gate, and exposes the control API.

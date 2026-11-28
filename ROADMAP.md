@@ -38,7 +38,8 @@ local daemon and an embedded Caddy ingress.
 - [ ] Rollback from deployment snapshots.
 - [x] CLI over HTTPS: `login`, `up`, `status`, `deployments`, `logs`, `server`, and local admin tokens.
 - [ ] `down`, `rollback`, and remote admin over SSH verification.
-- [ ] Installer.
+- [x] Installer script: pinned Node/Caddy, systemd units, Caddy bootstrap, and service checks.
+- [ ] Fresh-server installer verification with real DNS and TLS.
 - [ ] Migration from the alpha `hardvoxel.json` workflow.
 - [ ] Docs and the first tagged release.
 

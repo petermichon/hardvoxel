@@ -48,7 +48,7 @@ describe("createCaddyIngress", () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe("http://caddy:2019/id/hardvoxel-apps");
-    expect(calls[0].options.method).toBe("POST");
+    expect(calls[0].options.method).toBe("PATCH");
     expect(JSON.parse(calls[0].options.body)).toEqual(
       buildAppRoute([{ host: "app.example.com", upstream: "10.0.0.2:80" }], "hardvoxel-apps"),
     );
@@ -88,7 +88,7 @@ describe("createCaddyIngress", () => {
       await ingress.setRoutes([{ host: "app.example.com", upstream: "10.0.0.2:80" }]);
 
       expect(calls).toHaveLength(1);
-      expect(calls[0].method).toBe("POST");
+      expect(calls[0].method).toBe("PATCH");
       expect(calls[0].url).toBe("/id/hardvoxel-apps");
       expect(JSON.parse(calls[0].body)).toEqual(
         buildAppRoute([{ host: "app.example.com", upstream: "10.0.0.2:80" }], "hardvoxel-apps"),

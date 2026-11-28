@@ -16,10 +16,13 @@
 - [x] Secret file mounts, env secrets, and missing-secret validation.
 - [x] HTTPS CLI: login, up, status, deployments, logs, server list, and local admin tokens.
 - [x] Log streaming through the daemon.
+- [x] Installer: pinned Node/Caddy, checksums, users/dirs, systemd units, Caddy bootstrap, health checks.
+- [x] Caddy end-to-end routing test: control plane and app host on local high ports.
 - [x] Podman and CLI integration smoke tests.
 
 ## v1 platform
 
+- [ ] Fresh-server installer verification with real DNS and TLS.
 - [ ] Request draining before old container removal.
 - [ ] Verify the route after activation.
 - [ ] Verify TLS issuance for the control plane and app hosts on a real domain.
@@ -34,7 +37,7 @@
 - [ ] `down`, `rollback`, and remote `hardvoxel admin` over SSH verification.
 - [ ] Deployment snapshots and rollback: a new current deployment from an older snapshot, with
       10-deployment / 30-day retention.
-- [ ] Installer.
+- [ ] Fresh-server installer verification.
 - [ ] Tests: unit, CLI config/auth/streaming, Caddy config rendering, auth scopes, expiry, revocation,
       secret permissions, missing secrets, env fallback, rotation, rollback creates a new deployment,
       and an integration pass with Podman.
