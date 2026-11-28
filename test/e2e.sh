@@ -92,7 +92,8 @@ cat >"$BASE/caddy.json" <<JSON
                 { "handler": "reverse_proxy", "upstreams": [{ "dial": "127.0.0.1:${API_PORT}" }] }
               ]
             },
-            { "@id": "hardvoxel-apps", "handle": [{ "handler": "subroute", "routes": [] }] }
+            { "@id": "hardvoxel-apps", "handle": [{ "handler": "subroute", "routes": [] }] },
+            { "handle": [{ "handler": "static_response", "status_code": 404 }] }
           ]
         }
       }

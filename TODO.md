@@ -28,6 +28,9 @@
       installer support for pinned Go releases.
 - [x] Go CLI parity: login, up, status, deployments, logs, down, stop, rollback, server, secrets,
       admin tokens/audit/volumes, and the local Docker path.
+- [x] Pure decision layer for container specs, routes, domain conflicts, and retention.
+- [x] Caddy bootstrap profiles: production, Pebble, and internal CA.
+- [x] Offline Pebble + Caddy ACME sandbox (`test/sandbox/run.sh`).
 
 ## v1 platform
 

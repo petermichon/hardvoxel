@@ -392,6 +392,9 @@ removes it. In-flight requests finish before removal.
   and an app route set managed by the daemon.
 - The daemon replaces only the app route set through Caddy's config API, targeted by `@id`; it never
   rewrites the control-plane route.
+- The app route object carries a top-level host matcher for every app hostname. Caddy's automatic
+  HTTPS only scans top-level routes; a nested subroute alone would not trigger certificate issuance.
+- A static catch-all 404 route follows the app route.
 - The control-plane route is in the bootstrap config, so a bad app deploy cannot lock the operator
   out.
 - The daemon does not rewrite a Caddyfile and reload by signal.

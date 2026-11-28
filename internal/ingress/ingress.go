@@ -40,6 +40,7 @@ type handler struct {
 
 type appRoute struct {
 	ID     string    `json:"@id"`
+	Match  []match   `json:"match,omitempty"`
 	Handle []handler `json:"handle"`
 }
 
@@ -48,10 +49,13 @@ type route struct {
 	Handle []handler `json:"handle"`
 }
 
-// BuildAppRoute builds the Caddy subroute object.
+// BuildAppRoute builds the Caddy route object. The top-level host matcher is
+// required so Caddy's automatic HTTPS can discover and manage app certificates.
 func BuildAppRoute(routes []Route, routeID string) any {
 	children := make([]route, 0, len(routes)+1)
+	hosts := make([]string, 0, len(routes))
 	for _, item := range routes {
+		hosts = append(hosts, item.Host)
 		children = append(children, route{
 			Match: []match{{Host: []string{item.Host}}},
 			Handle: []handler{{
@@ -63,13 +67,18 @@ func BuildAppRoute(routes []Route, routeID string) any {
 	children = append(children, route{
 		Handle: []handler{{Handler: "static_response", StatusCode: 404}},
 	})
-	return appRoute{
+
+	result := appRoute{
 		ID: routeID,
 		Handle: []handler{{
 			Handler: "subroute",
 			Routes:  children,
 		}},
 	}
+	if len(hosts) > 0 {
+		result.Match = []match{{Host: hosts}}
+	}
+	return result
 }
 
 // Client patches the Caddy app route set.

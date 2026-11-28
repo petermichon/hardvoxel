@@ -157,6 +157,7 @@ bun run lint
 bun run build
 bun run format:check
 make e2e             # real Podman/Docker + Caddy smoke test
+make sandbox         # offline Pebble + Caddy ACME sandbox
 ```
 
 ## Layout
@@ -166,6 +167,7 @@ cmd/                 # Go CLI and daemon entry points
 internal/            # Go system packages
 web/                 # TanStack Start site
 test/e2e.sh          # real runtime smoke test
+test/sandbox/        # offline Pebble/Caddy ACME sandbox
 Makefile             # build and release artifacts
 ```
 

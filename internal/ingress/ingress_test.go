@@ -15,7 +15,19 @@ func TestBuildAppRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := `{"@id":"hardvoxel-apps","handle":[{"handler":"subroute","routes":[{"match":[{"host":["app.example.com"]}],"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:18080"}]}]},{"handle":[{"handler":"static_response","status_code":404}]}]}]}`
+	expected := `{"@id":"hardvoxel-apps","match":[{"host":["app.example.com"]}],"handle":[{"handler":"subroute","routes":[{"match":[{"host":["app.example.com"]}],"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:18080"}]}]},{"handle":[{"handler":"static_response","status_code":404}]}]}]}`
+	if string(data) != expected {
+		t.Fatalf("route = %s", data)
+	}
+}
+
+func TestBuildEmptyAppRoute(t *testing.T) {
+	value := BuildAppRoute(nil, "hardvoxel-apps")
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := `{"@id":"hardvoxel-apps","handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"static_response","status_code":404}]}]}]}`
 	if string(data) != expected {
 		t.Fatalf("route = %s", data)
 	}

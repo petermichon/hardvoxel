@@ -31,6 +31,7 @@ make e2e
   deployer, API, daemon, and CLI.
 - `web/` — TanStack Start site. Routes in `web/src/routes`, copy and data in `web/src/content`.
 - `test/e2e.sh` — real Podman/Docker + Caddy smoke test.
+- `test/sandbox/` — offline Pebble + Caddy ACME sandbox.
 - `web/tests/` — web tests.
 
 ## Rules

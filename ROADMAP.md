@@ -20,6 +20,7 @@ a local daemon and an embedded Caddy ingress.
 ## v1: single-server platform
 
 - [x] Go daemon and CLI, replacing the Node system.
+- [x] Offline Pebble + Caddy ACME sandbox for certificate-flow testing.
 - [x] Daemon behind Caddy with an HTTPS API, a local admin socket, and SQLite state.
 - [x] Bearer-token creation, hashing, `deploy`/`read` scopes, expiry, revocation, and auth.
 - [x] Rate limiting and audit log.

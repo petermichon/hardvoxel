@@ -84,7 +84,7 @@ func TestCaddyProfiles(t *testing.T) {
 			t.Fatalf("%s: admin listen = %q", name, config.Admin.Listen)
 		}
 		routes := config.Apps.HTTP.Servers["srv0"].Routes
-		if len(routes) != 2 || routes[0].ID != "hardvoxel-control" || routes[1].ID != "hardvoxel-apps" {
+		if len(routes) != 3 || routes[0].ID != "hardvoxel-control" || routes[1].ID != "hardvoxel-apps" {
 			t.Fatalf("%s: routes = %#v", name, routes)
 		}
 		if name != "production" && len(config.Apps.TLS) == 0 {
