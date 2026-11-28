@@ -6,7 +6,7 @@ import { homeFaq } from "@/content/home";
 const steps = [
   {
     title: "Install once",
-    desc: "One script installs the daemon, pinned Node.js, embedded Caddy, and systemd units on a fresh Linux server.",
+    desc: "One script installs the Go daemon and CLI, embedded Caddy, and systemd units on a fresh Linux server.",
   },
   {
     title: "Write a config",

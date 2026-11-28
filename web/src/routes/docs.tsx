@@ -49,8 +49,8 @@ function DocsPage() {
             <li>Ports 80 and 443 reachable from the internet.</li>
           </ul>
           <p className="mt-4 text-sm text-muted-foreground">
-            The installer installs pinned Node.js and Caddy builds, verifies their checksums, and
-            owns ports 80 and 443. Do not run another reverse proxy on the same host.
+            The installer installs pinned Hardvoxel and Caddy releases, verifies their checksums,
+            and owns ports 80 and 443. Do not run another reverse proxy on the same host.
           </p>
 
           <h2 className="display mt-16 text-3xl">Install</h2>
@@ -58,7 +58,7 @@ function DocsPage() {
             Point the control-plane hostname at the server, then run:
           </p>
           <CodeBlock>{`curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
-  sudo bash -s -- --control-host deploy.example.com`}</CodeBlock>
+  sudo env HARDVOXEL_VERSION=0.1.0 bash -s -- --control-host deploy.example.com`}</CodeBlock>
           <p className="mt-4 text-sm text-muted-foreground">
             Create the first token on the server:
           </p>
@@ -191,12 +191,12 @@ sudo hardvoxel secret list --project my-app`}</CodeBlock>
             application containers keep serving traffic.
           </p>
           <CodeBlock>{`curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
-  sudo env HARDVOXEL_REF=v1.0.0 bash -s -- --upgrade`}</CodeBlock>
+  sudo env HARDVOXEL_VERSION=0.2.0 bash -s -- --upgrade`}</CodeBlock>
           <p className="mt-4 text-sm text-muted-foreground">
             If the new daemon does not become healthy, the installer switches back to the previous
             release and restores the state backup. Use{" "}
-            <code className="font-mono text-foreground">--upgrade-binaries</code> to update Node.js
-            and Caddy too; that restarts Caddy and briefly interrupts ingress.
+            <code className="font-mono text-foreground">--upgrade-binaries</code> to update Caddy
+            too; that restarts Caddy and briefly interrupts ingress.
           </p>
 
           <h2 className="display mt-16 text-3xl">What it does not do</h2>

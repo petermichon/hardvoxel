@@ -2,7 +2,8 @@
 
 ## Supported versions
 
-Hardvoxel is alpha software. Security fixes are applied to the latest commit on `main`.
+Hardvoxel is v1 preview software. Security fixes are applied to the latest commit on `main` and to
+the latest tagged release.
 
 ## Reporting a vulnerability
 
@@ -20,6 +21,12 @@ disclosure.
 
 ## Scope
 
-The CLI runs Docker commands on the machine where it is invoked. It does not expose a network
-service by itself. Vulnerabilities in Docker, the host operating system, or third-party images
-are out of scope for this project.
+Hardvoxel installs a root-level daemon that owns the Docker or Podman socket, a local admin Unix
+socket, and a loopback HTTPS API proxied by Caddy. The CLI talks to the daemon over HTTPS with a
+bearer token. Secrets are files on the host and are copied read-only into containers.
+
+In scope: the daemon, CLI, installer, token handling, route management, secret handling, and the
+systemd/Caddy integration in this repository.
+
+Out of scope: Docker, Podman, Caddy, the host operating system, and third-party container images.
+Report those to their respective projects.

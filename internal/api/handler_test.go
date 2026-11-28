@@ -1,0 +1,247 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/petermichon/hardvoxel/internal/config"
+	"github.com/petermichon/hardvoxel/internal/deployer"
+	"github.com/petermichon/hardvoxel/internal/runtime"
+	"github.com/petermichon/hardvoxel/internal/secrets"
+	"github.com/petermichon/hardvoxel/internal/state"
+)
+
+type fakeRuntime struct {
+	removed []string
+}
+
+func (f *fakeRuntime) Pull(context.Context, string) error          { return nil }
+func (f *fakeRuntime) EnsureNetwork(context.Context, string) error { return nil }
+func (f *fakeRuntime) RemoveNetwork(context.Context, string) error { return nil }
+func (f *fakeRuntime) RemoveVolume(_ context.Context, name string) error {
+	f.removed = append(f.removed, name)
+	return nil
+}
+func (f *fakeRuntime) Create(context.Context, runtime.Container) (string, error) { return "id", nil }
+func (f *fakeRuntime) Start(context.Context, string) error                       { return nil }
+func (f *fakeRuntime) Stop(context.Context, string, int) error                   { return nil }
+func (f *fakeRuntime) Remove(context.Context, string) error                      { return nil }
+func (f *fakeRuntime) Inspect(context.Context, string) (*runtime.ContainerInfo, error) {
+	running := true
+	return &runtime.ContainerInfo{ID: "id", State: &runtime.ContainerState{Running: &running}}, nil
+}
+func (f *fakeRuntime) ListContainers(context.Context, string) ([]runtime.ContainerInfo, error) {
+	return []runtime.ContainerInfo{}, nil
+}
+func (f *fakeRuntime) ImageDigest(context.Context, string) (string, error) { return "sha256:test", nil }
+func (f *fakeRuntime) Logs(context.Context, string, bool, int) (*exec.Cmd, error) {
+	return exec.Command("true"), nil
+}
+
+type testServer struct {
+	api     *httptest.Server
+	admin   *httptest.Server
+	state   *state.Store
+	runtime *fakeRuntime
+	dir     string
+}
+
+func newTestServer(t *testing.T) *testServer {
+	t.Helper()
+	dir := t.TempDir()
+	store, err := state.Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+
+	runtimeClient := &fakeRuntime{}
+	deployerClient, err := deployer.New(deployer.Options{
+		State: store, Runtime: runtimeClient,
+		SecretRoot: filepath.Join(dir, "secrets"), SecretRunRoot: filepath.Join(dir, "run"),
+		HealthCheck: func(context.Context, runtime.Interface, string, config.Service, string) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretStore := secrets.NewStore(filepath.Join(dir, "secrets"))
+	apiHandler := New(store, "test", false, deployerClient, runtimeClient, secretStore, "deploy.example.com", nil)
+	adminHandler := New(store, "test", true, deployerClient, runtimeClient, secretStore, "deploy.example.com", nil)
+	result := &testServer{api: httptest.NewServer(apiHandler), admin: httptest.NewServer(adminHandler), state: store, runtime: runtimeClient, dir: dir}
+	t.Cleanup(func() { result.api.Close(); result.admin.Close() })
+	return result
+}
+
+func request(t *testing.T, method, url string, body any, token string) (int, []byte) {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		data, _ := json.Marshal(body)
+		reader = bytes.NewReader(data)
+	}
+	req, err := http.NewRequest(method, url, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("content-type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("authorization", "Bearer "+token)
+	}
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	data, _ := io.ReadAll(response.Body)
+	return response.StatusCode, data
+}
+
+func createToken(t *testing.T, server *testServer, scopes []string) string {
+	t.Helper()
+	status, data := request(t, http.MethodPost, server.admin.URL+"/v1/admin/tokens",
+		map[string]any{"name": "test", "scopes": scopes}, "")
+	if status != http.StatusCreated {
+		t.Fatalf("token status = %d: %s", status, data)
+	}
+	var result struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatal(err)
+	}
+	return result.Token
+}
+
+func TestHealthIsPublic(t *testing.T) {
+	server := newTestServer(t)
+	status, data := request(t, http.MethodGet, server.api.URL+"/v1/health", nil, "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, data)
+	}
+}
+
+func TestTokenAuthAndScopes(t *testing.T) {
+	server := newTestServer(t)
+	token := createToken(t, server, []string{"read"})
+	if status, _ := request(t, http.MethodGet, server.api.URL+"/v1/projects", nil, token); status != http.StatusOK {
+		t.Fatalf("read status = %d", status)
+	}
+	if status, _ := request(t, http.MethodPost, server.api.URL+"/v1/projects/my-app/apply",
+		map[string]any{"version": 1, "project": "my-app", "services": map[string]any{"web": map[string]any{"image": "nginx"}}}, token); status != http.StatusForbidden {
+		t.Fatalf("apply status = %d", status)
+	}
+	if status, _ := request(t, http.MethodGet, server.api.URL+"/v1/projects", nil, ""); status != http.StatusUnauthorized {
+		t.Fatalf("missing token status = %d", status)
+	}
+}
+
+func TestApplyAndDomainConflict(t *testing.T) {
+	server := newTestServer(t)
+	token := createToken(t, server, []string{"deploy", "read"})
+	spec := map[string]any{
+		"version": 1, "project": "my-app",
+		"services": map[string]any{"web": map[string]any{
+			"image": "nginx", "domain": "app.example.com", "port": 80,
+		}},
+	}
+	status, data := request(t, http.MethodPost, server.api.URL+"/v1/projects/my-app/apply", spec, token)
+	if status != http.StatusAccepted {
+		t.Fatalf("apply status = %d: %s", status, data)
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	other := map[string]any{
+		"version": 1, "project": "other-app",
+		"services": map[string]any{"web": map[string]any{
+			"image": "nginx", "domain": "app.example.com", "port": 80,
+		}},
+	}
+	status, data = request(t, http.MethodPost, server.api.URL+"/v1/projects/other-app/apply", other, token)
+	if status != http.StatusConflict {
+		t.Fatalf("conflict status = %d: %s", status, data)
+	}
+}
+
+func TestSecretsOverAdmin(t *testing.T) {
+	server := newTestServer(t)
+	status, _ := request(t, http.MethodPut, server.admin.URL+"/v1/admin/secrets/my-app/db_password",
+		map[string]string{"value": "s3cret"}, "")
+	if status != http.StatusOK {
+		t.Fatalf("set status = %d", status)
+	}
+	status, data := request(t, http.MethodGet, server.admin.URL+"/v1/admin/secrets/my-app", nil, "")
+	if status != http.StatusOK {
+		t.Fatalf("list status = %d", status)
+	}
+	var result struct {
+		Secrets []struct {
+			Name string `json:"name"`
+		} `json:"secrets"`
+	}
+	_ = json.Unmarshal(data, &result)
+	if len(result.Secrets) != 1 || result.Secrets[0].Name != "db_password" {
+		t.Fatalf("secrets = %#v", result)
+	}
+}
+
+func TestVolumeDeletionRequiresReference(t *testing.T) {
+	server := newTestServer(t)
+	spec := config.Config{
+		Version: 1, Project: "my-app",
+		Services: map[string]config.Service{"web": {
+			Image: "nginx", Volumes: []string{"data:/data"}, Restart: "unless-stopped", Strategy: "recreate",
+		}},
+	}
+	deployment, err := server.state.ApplyProject("my-app", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = server.state.UpdateDeployment(deployment.ID, "succeeded", nil)
+
+	status, _ := request(t, http.MethodDelete, server.admin.URL+"/v1/admin/projects/my-app/volumes/other", nil, "")
+	if status != http.StatusConflict {
+		t.Fatalf("unreferenced status = %d", status)
+	}
+	status, _ = request(t, http.MethodDelete, server.admin.URL+"/v1/admin/projects/my-app/volumes/data", nil, "")
+	if status != http.StatusOK || len(server.runtime.removed) != 1 {
+		t.Fatalf("remove status = %d, removed = %#v", status, server.runtime.removed)
+	}
+}
+
+func TestRateLimitsInvalidTokens(t *testing.T) {
+	server := newTestServer(t)
+	for i := 0; i < 10; i++ {
+		status, _ := request(t, http.MethodGet, server.api.URL+"/v1/projects", nil, "hv_0000000000000000_bad")
+		if status != http.StatusUnauthorized {
+			t.Fatalf("attempt %d status = %d", i, status)
+		}
+	}
+	status, _ := request(t, http.MethodGet, server.api.URL+"/v1/projects", nil, "hv_0000000000000000_bad")
+	if status != http.StatusTooManyRequests {
+		t.Fatalf("blocked status = %d", status)
+	}
+}
+
+func TestAdminSecretPermissions(t *testing.T) {
+	server := newTestServer(t)
+	_, _ = request(t, http.MethodPut, server.admin.URL+"/v1/admin/secrets/my-app/db_password", map[string]string{"value": "s3cret"}, "")
+	path := filepath.Join(server.dir, "secrets", "my-app", "db_password")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o", info.Mode().Perm())
+	}
+}

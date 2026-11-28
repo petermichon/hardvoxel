@@ -10,16 +10,17 @@ and discussions.
 
 ## Current state
 
-The CLI can pull and run prebuilt images directly on one Docker host. The single-server appliance
-adds the daemon, HTTPS control plane, embedded Caddy, secrets, rollback, and in-place upgrades.
-Multi-server pooling is later.
+The system is Go: one `hardvoxel` binary and one `hardvoxel-daemon` binary. The public site is a
+separate React/TanStack Start app. The daemon adds SQLite state, the HTTPS control plane, embedded
+Caddy, secrets, rollback, and in-place upgrades. Multi-server pooling is later.
 
 The architecture is described in [ARCHITECTURE.md](ARCHITECTURE.md): a single-server appliance with
 a local daemon and an embedded Caddy ingress.
 
 ## v1: single-server platform
 
-- [ ] Daemon behind Caddy with an HTTPS API, a local admin socket, and SQLite state.
+- [x] Go daemon and CLI, replacing the Node system.
+- [x] Daemon behind Caddy with an HTTPS API, a local admin socket, and SQLite state.
 - [x] Bearer-token creation, hashing, `deploy`/`read` scopes, expiry, revocation, and auth.
 - [x] Rate limiting and audit log.
 - [x] Token rotation and expiry warnings.
@@ -43,10 +44,9 @@ a local daemon and an embedded Caddy ingress.
 - [ ] Remote admin over SSH verification.
 - [x] Deployment snapshots and rollback.
 - [x] Deployment retention and pruning.
-- [x] Published ports default to loopback.
 - [x] Admin volume deletion for referenced volumes.
 - [x] Crash recovery for interrupted deployments.
-- [x] Installer script: pinned Node/Caddy, systemd units, Caddy bootstrap, and service checks.
+- [x] Installer script: pinned Hardvoxel/Caddy releases, systemd units, Caddy bootstrap, and service checks.
 - [x] In-place upgrades: versioned releases, state backup, daemon-only restart, and rollback.
 - [x] Installer verified in a privileged systemd container, including rollback.
 - [ ] Fresh-server installer verification with real DNS and TLS.

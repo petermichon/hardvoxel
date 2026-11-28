@@ -15,26 +15,31 @@ Instructions for AI agents and humans working in this repository.
 
 ```bash
 bun install
-bun test
+go test ./...
+bun test web/tests
 bun run check
 bun run lint
 bun run build
 bun run format:check
+make e2e
 ```
 
 ## Layout
 
+- `cmd/hardvoxel/`, `cmd/hardvoxel-daemon/` — Go CLI and daemon entry points.
+- `internal/` — Go system packages: config, state, auth, secrets, runtime, ingress,
+  deployer, API, daemon, and CLI.
 - `web/` — TanStack Start site. Routes in `web/src/routes`, copy and data in `web/src/content`.
-- `packages/cli/` — plain Node.js ESM CLI and daemon. Config validation in `packages/cli/src/config.js`.
-- `web/tests/` and `packages/cli/test/` — tests.
+- `test/e2e.sh` — real Podman/Docker + Caddy smoke test.
+- `web/tests/` — web tests.
 
 ## Rules
 
-- Keep the dependency footprint small. Do not add a dependency without a concrete need.
-- The CLI is plain Node.js ESM. Do not introduce a build step for it.
-- The config schema lives in `packages/cli/src/config.js`. Update the docs when it changes.
+- The system is Go. Keep it dependency-light and buildable with the standard toolchain.
+- The web app is TypeScript/React. Do not move system code into the web app.
+- The config schema lives in `internal/config/config.go`. Update the docs when it changes.
 - Docs are the `/docs` route in `web/src/routes/docs.tsx` and the Markdown mirrors in
-  `web/src/content/markdown/pages.ts`. Keep them in sync with the CLI.
+  `web/src/content/markdown/pages.ts`. Keep them in sync with the system.
 - Do not add pricing, plans, company details, personal addresses, or a hosted-service CTA.
 - Do not add analytics, trackers, or email capture without an explicit decision.
 - Do not commit secrets. Use `.env.example` for names only.
@@ -43,7 +48,8 @@ bun run format:check
 
 ## Definition of done
 
-- `bun test` passes.
+- `go test ./...` passes.
+- `bun test web/tests` passes.
 - `bun run check` passes.
 - `bun run lint` passes.
 - `bun run build` passes.

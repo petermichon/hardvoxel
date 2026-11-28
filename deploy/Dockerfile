@@ -1,25 +1,23 @@
 # syntax=docker/dockerfile:1
 
-FROM oven/bun:1.4.4 AS build
+FROM docker.io/oven/bun:1.4.4 AS build
 WORKDIR /app
 
 COPY package.json bun.lock ./
 COPY web/package.json web/
-COPY packages/cli/package.json packages/cli/
 RUN bun install --frozen-lockfile
 
 COPY . .
-RUN bun run build
+RUN bun run build:web
 
-FROM oven/bun:1.4.4 AS prod-deps
+FROM docker.io/oven/bun:1.4.4 AS prod-deps
 WORKDIR /app
 
 COPY package.json bun.lock ./
 COPY web/package.json web/
-COPY packages/cli/package.json packages/cli/
 RUN bun install --frozen-lockfile --production
 
-FROM node:22-alpine
+FROM docker.io/node:22-alpine
 WORKDIR /app
 
 ENV NODE_ENV=production

@@ -6,7 +6,8 @@ Hardvoxel is a one-person project. Keep changes small, tested, and easy to revie
 
 ```bash
 bun install
-bun test
+go test ./...
+bun test web/tests
 bun run check
 bun run build
 ```
@@ -23,7 +24,7 @@ bun run build
 - Add or update tests for behaviour changes.
 - Update the `/docs` route in `web/src/routes/docs.tsx` and `web/src/content/markdown/pages.ts`
   when the CLI or config changes.
-- Run `bun test`, `bun run check`, `bun run lint`, and `bun run build`.
+- Run `go test ./...`, `bun test web/tests`, `bun run check`, `bun run lint`, and `bun run build`.
 - Keep the diff focused; avoid unrelated formatting.
 
 ## Developer Certificate of Origin

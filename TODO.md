@@ -16,7 +16,7 @@
 - [x] Secret file mounts, env secrets, and missing-secret validation.
 - [x] HTTPS CLI: login, up, status, deployments, logs, server list, and local admin tokens.
 - [x] Log streaming through the daemon.
-- [x] Installer: pinned Node/Caddy, checksums, users/dirs, systemd units, Caddy bootstrap, health checks.
+- [x] Installer: pinned Hardvoxel/Caddy releases, checksums, users/dirs, systemd units, Caddy bootstrap, health checks.
 - [x] Caddy end-to-end routing test: control plane and app host on local high ports.
 - [x] Down, stop, and rollback: container/network removal, stopped state, snapshot rollback, and 404 fallback.
 - [x] Request draining: old containers are stopped with a 10-second timeout before removal.
@@ -24,6 +24,10 @@
 - [x] Secrets CLI: set/list/rm over the local admin socket, 0600 files, and audit events.
 - [x] SELinux-safe secret mounts with private `:Z` relabeling.
 - [x] Podman and CLI integration smoke tests.
+- [x] Go system: `hardvoxel` and `hardvoxel-daemon` binaries, Go tests, release archives, and
+      installer support for pinned Go releases.
+- [x] Go CLI parity: login, up, status, deployments, logs, down, stop, rollback, server, secrets,
+      admin tokens/audit/volumes, and the local Docker path.
 
 ## v1 platform
 
@@ -49,9 +53,9 @@
 - [x] Deployment retention and pruning: 10 deployments / 30 days.
 - [ ] Fresh-server installer verification.
 - [ ] Verify an upgrade from the previous release with live application traffic.
-- [x] Tests: unit, CLI config/auth/streaming, Caddy config rendering, auth scopes, expiry, revocation,
-      secret permissions, missing secrets, env fallback, rotation, rollback creates a new deployment,
-      and a real Podman + Caddy integration script (`packages/cli/test/e2e.sh`).
+- [x] Tests: Go system tests, web tests, auth scopes, expiry, revocation, secret permissions, missing
+      secrets, env fallback, rotation, rollback, installer checks, and a real Podman + Caddy
+      integration script (`test/e2e.sh`).
 - [x] Update the site and docs to describe the daemon, HTTPS control plane, and embedded ingress.
 
 ## v1.x

@@ -7,24 +7,25 @@
     "url": "https://github.com/petermichon/hardvoxel"
   },
   "workspaces": [
-    "web",
-    "packages/cli"
+    "web"
   ],
   "scripts": {
     "dev": "bun run --cwd web dev",
     "dev:host": "bun run --cwd web dev:host",
-    "build": "bun run --cwd web build",
-    "build:dev": "bun run --cwd web build:dev",
+    "build": "bun run --cwd web build && make build",
+    "build:web": "bun run --cwd web build",
+    "build:system": "make build",
     "preview": "bun run --cwd web preview",
     "lint": "bun run --cwd web lint",
     "typecheck": "bun run --cwd web typecheck",
-    "check": "bun run --cwd web typecheck",
-    "test": "bun test",
-    "test:web": "bun run --cwd web test",
-    "test:cli": "bun test packages/cli/test",
+    "check": "bun run --cwd web typecheck && go vet ./... && test -z \"$(gofmt -l cmd internal)\"",
+    "test": "go test ./... && bun test web/tests",
+    "test:web": "bun test web/tests",
+    "test:system": "go test ./...",
+    "e2e": "make e2e",
     "generate:favicon": "bun run --cwd web generate:favicon",
-    "format": "bun run --cwd web format",
-    "format:check": "bun run --cwd web format:check"
+    "format": "bun run --cwd web format && gofmt -w cmd internal",
+    "format:check": "bun run --cwd web format:check && test -z \"$(gofmt -l cmd internal)\""
   },
   "dependencies": {
     "srvx": "^1.0.8"

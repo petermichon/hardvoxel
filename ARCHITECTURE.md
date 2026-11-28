@@ -1,8 +1,8 @@
 # Architecture
 
-Status: **v1 preview.** The config schema, daemon, HTTPS CLI, embedded Caddy, secrets, rollback,
-in-place upgrades, and installer are implemented. Fresh-server install/TLS verification and the first
-tagged release are still pending.
+Status: **v1 preview.** The Go daemon and CLI, HTTPS control plane, embedded Caddy, secrets,
+rollback, in-place upgrades, and installer are implemented. Fresh-server install/TLS verification and
+the first tagged release are still pending.
 
 ## Product contract
 
@@ -58,7 +58,7 @@ daemon
 
 ### CLI
 
-- Thin client. It does not need direct access to the Docker socket.
+- Thin Go client. It ships as `hardvoxel`; the daemon ships as `hardvoxel-daemon`.
 - Uses HTTPS with a bearer token for normal operations.
 - Reads `hardvoxel.json`, sends the spec to the daemon, and renders deployment progress.
 - Supports `--json` for scripts. The API is the stable interface, not CLI output.
@@ -442,15 +442,16 @@ The installer is also the updater. There is no auto-update.
 
 - The installer detects an existing install and runs an upgrade instead of a reinstall.
 - Releases live in `/opt/hardvoxel/releases/<version>-<timestamp>`; `/opt/hardvoxel/current` is an
-  atomic symlink. The CLI and daemon wrappers resolve through `current`.
+  atomic symlink. The CLI and daemon are symlinked through `current`.
 - An upgrade stops only the daemon. Caddy, certificates, containers, networks, secrets, and volumes
   keep running.
-- Before switching, the installer backs up SQLite with `VACUUM INTO`.
+- Before switching, the installer backs up SQLite with the new release's `hardvoxel backup`
+  command (`VACUUM INTO`).
 - It switches `current`, restarts the daemon, and waits for `/v1/health`.
 - On failure it switches back to the previous release, restores the database backup, and restarts
   the old daemon.
-- Caddy and Node.js stay at their pinned versions unless `--upgrade-binaries` is explicit. That
-  path restarts Caddy and briefly interrupts ingress.
+- Caddy stays at its pinned version unless `--upgrade-binaries` is explicit. That path restarts
+  Caddy and briefly interrupts ingress. Hardvoxel itself is versioned by release.
 - The installer keeps the last five releases. It never removes the current one.
 - The state database schema is upgraded by the daemon on startup. The pre-upgrade backup is the
   rollback boundary.

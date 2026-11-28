@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NODE_VERSION="24.22.3"
 CADDY_VERSION="2.11.9"
-
-NODE_SHA_X64="4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb"
-NODE_SHA_ARM64="6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c"
 CADDY_SHA_AMD64="0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75"
 CADDY_SHA_ARM64="9e5e76d7888542924de2c25353ae87c5f77e2a22c5b1198633cae13688922282e05383d142599205c88d8d80eee5e967d291214d7abce4835329a191b20dd6e0"
 
 INSTALL_ROOT="/opt/hardvoxel"
-NODE_DIR="${INSTALL_ROOT}/node"
 RELEASES_DIR="${INSTALL_ROOT}/releases"
 CURRENT_LINK="${INSTALL_ROOT}/current"
 APP_DIR="${INSTALL_ROOT}/app"
@@ -30,7 +25,7 @@ UPGRADE_BINARIES=0
 RUNTIME_EXPLICIT=0
 RELEASE_DIR=""
 RELEASE_VERSION=""
-SOURCE_REF=""
+SOURCE_BIN_DIR=""
 PREVIOUS_RELEASE=""
 BACKUP_DIR=""
 TMP=""
@@ -50,16 +45,21 @@ Options:
   --control-host <host>   Control-plane DNS name (required for a fresh install)
   --runtime <name>        docker or podman (default: auto-detect)
   --upgrade               Upgrade an existing install without reinstalling
-  --upgrade-binaries      With --upgrade, also update Node.js and Caddy
+  --upgrade-binaries      With --upgrade, also update Caddy
   --uninstall             Stop and remove Hardvoxel services and binaries
   --purge                 With --uninstall, remove state, config, and data
   --yes, -y               Non-interactive confirmation
   -h, --help              Show this message
 
 Environment:
-  HARDVOXEL_REF           Git ref to install when not running from a checkout
-                          (default: main; pin a tag for production)
-  HARDVOXEL_SHA256        Optional SHA-256 of the downloaded source archive
+  HARDVOXEL_VERSION       Release version to install (required unless
+                          HARDVOXEL_BIN_DIR is set)
+                          For production, pin a tag such as v1.0.0.
+  HARDVOXEL_BIN_DIR       Directory containing hardvoxel and hardvoxel-daemon
+                          binaries. Skips the release download; useful in CI.
+  HARDVOXEL_RELEASE_URL   Release download base URL
+                          (default: GitHub releases)
+  HARDVOXEL_SHA256        Optional SHA-256 of the release archive.
 EOF
 }
 
@@ -158,7 +158,7 @@ require_root() {
 
 require_commands() {
   local command
-  for command in systemctl journalctl curl tar sha256sum sha512sum xz getent install timeout awk grep sed groupadd useradd mktemp seq date cmp readlink; do
+  for command in systemctl journalctl curl tar sha256sum sha512sum getent install timeout awk grep sed groupadd useradd mktemp seq date cmp readlink ln; do
     command -v "$command" >/dev/null 2>&1 || die "missing required command: $command"
   done
 }
@@ -166,16 +166,10 @@ require_commands() {
 detect_arch() {
   case "$(uname -m)" in
     x86_64 | amd64)
-      NODE_ARCH="x64"
       CADDY_ARCH="amd64"
-      NODE_SHA="$NODE_SHA_X64"
-      CADDY_SHA="$CADDY_SHA_AMD64"
       ;;
     aarch64 | arm64)
-      NODE_ARCH="arm64"
       CADDY_ARCH="arm64"
-      NODE_SHA="$NODE_SHA_ARM64"
-      CADDY_SHA="$CADDY_SHA_ARM64"
       ;;
     *)
       die "unsupported architecture: $(uname -m)"
@@ -258,7 +252,11 @@ check_dns() {
 download() {
   local url="$1"
   local destination="$2"
-  curl -fL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 \
+  local protocols="=https"
+  if [[ "$url" == http://* ]]; then
+    protocols="=http,https"
+  fi
+  curl -fL --proto "$protocols" --tlsv1.2 --retry 3 --retry-delay 2 \
     --connect-timeout 15 -o "$destination" "$url"
 }
 
@@ -305,30 +303,6 @@ install_dirs() {
   install -d -m 0755 "$INSTALL_ROOT" "$RELEASES_DIR"
 }
 
-install_node() {
-  if [[ -x "${NODE_DIR}/bin/node" ]] &&
-    "${NODE_DIR}/bin/node" --version 2>/dev/null | grep -qx "v${NODE_VERSION}"; then
-    log "Node.js v${NODE_VERSION} already installed"
-    return
-  fi
-
-  log "Installing Node.js v${NODE_VERSION}"
-  local archive="${TMP}/node.tar.xz"
-  download "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" "$archive"
-  verify_sha "$archive" "$NODE_SHA"
-
-  rm -rf "${TMP}/node"
-  mkdir -p "${TMP}/node"
-  tar -xJf "$archive" -C "${TMP}/node" --strip-components=1
-
-  rm -rf "${NODE_DIR}.previous"
-  if [[ -d "$NODE_DIR" ]]; then
-    mv "$NODE_DIR" "${NODE_DIR}.previous"
-  fi
-  mv "${TMP}/node" "$NODE_DIR"
-  "${NODE_DIR}/bin/node" --version
-}
-
 install_caddy() {
   if [[ -x /usr/local/bin/caddy ]] &&
     /usr/local/bin/caddy version 2>/dev/null | grep -q "v${CADDY_VERSION}"; then
@@ -339,7 +313,8 @@ install_caddy() {
   log "Installing Caddy v${CADDY_VERSION}"
   local archive="${TMP}/caddy.tar.gz"
   download "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_${CADDY_ARCH}.tar.gz" "$archive"
-  verify_sha512 "$archive" "$CADDY_SHA"
+  local sha_var="CADDY_SHA_${CADDY_ARCH^^}"
+  verify_sha512 "$archive" "${!sha_var}"
 
   rm -rf "${TMP}/caddy"
   mkdir -p "${TMP}/caddy"
@@ -351,39 +326,34 @@ install_caddy() {
   /usr/local/bin/caddy version
 }
 
-fetch_source() {
-  local source
-  if [[ -f "${SCRIPT_DIR}/packages/cli/bin/hardvoxel.js" ]]; then
-    source="$SCRIPT_DIR"
-    SOURCE_REF="local"
-    if [[ -n "${HARDVOXEL_REF:-}" ]]; then
-      warn "HARDVOXEL_REF is ignored when running from a checkout"
-    fi
-    log "Using Hardvoxel from ${source}"
-  else
-    local ref="${HARDVOXEL_REF:-main}"
-    [[ "$ref" =~ ^[A-Za-z0-9._/-]+$ ]] || die "HARDVOXEL_REF contains invalid characters"
-    SOURCE_REF="$ref"
-    log "Downloading Hardvoxel (${ref})"
-    local archive="${TMP}/hardvoxel.tar.gz"
-    download "https://github.com/petermichon/hardvoxel/archive/${ref}.tar.gz" "$archive"
-    if [[ -n "${HARDVOXEL_SHA256:-}" ]]; then
-      printf '%s  %s\n' "$HARDVOXEL_SHA256" "$archive" | sha256sum -c - >/dev/null ||
-        die "source archive checksum did not match"
-    fi
-    rm -rf "${TMP}/hardvoxel"
-    mkdir -p "${TMP}/hardvoxel"
-    tar -xzf "$archive" -C "${TMP}/hardvoxel" --strip-components=1
-    source="${TMP}/hardvoxel"
+fetch_release() {
+  if [[ -n "${HARDVOXEL_BIN_DIR:-}" ]]; then
+    SOURCE_BIN_DIR="$HARDVOXEL_BIN_DIR"
+    [[ -x "${SOURCE_BIN_DIR}/hardvoxel" ]] || die "missing ${SOURCE_BIN_DIR}/hardvoxel"
+    [[ -x "${SOURCE_BIN_DIR}/hardvoxel-daemon" ]] || die "missing ${SOURCE_BIN_DIR}/hardvoxel-daemon"
+    log "Using Hardvoxel binaries from ${SOURCE_BIN_DIR}"
+    RELEASE_VERSION="${HARDVOXEL_VERSION:-$("${SOURCE_BIN_DIR}/hardvoxel" version)}"
+    return
   fi
 
-  [[ -f "${source}/packages/cli/bin/hardvoxel.js" ]] || die "source is missing packages/cli"
-  SOURCE_DIR="$source"
-  RELEASE_VERSION="$(
-    sed -n 's/.*"version":[[:space:]]*"\([^"]*\)".*/\1/p' \
-      "${SOURCE_DIR}/packages/cli/package.json" | head -n 1
-  )"
-  [[ -n "$RELEASE_VERSION" ]] || RELEASE_VERSION="0.0.0"
+  [[ -n "${HARDVOXEL_VERSION:-}" ]] || die "HARDVOXEL_VERSION is required (or set HARDVOXEL_BIN_DIR)"
+  [[ "$HARDVOXEL_VERSION" =~ ^v?[A-Za-z0-9._-]+$ ]] || die "HARDVOXEL_VERSION contains invalid characters"
+  RELEASE_VERSION="${HARDVOXEL_VERSION#v}"
+
+  local archive="${TMP}/hardvoxel.tar.gz"
+  local release_base="${HARDVOXEL_RELEASE_URL:-https://github.com/petermichon/hardvoxel/releases/download}"
+  log "Downloading Hardvoxel ${HARDVOXEL_VERSION}"
+  download "${release_base}/v${RELEASE_VERSION}/hardvoxel_${RELEASE_VERSION}_linux_${CADDY_ARCH}.tar.gz" "$archive"
+  if [[ -n "${HARDVOXEL_SHA256:-}" ]]; then
+    verify_sha "$archive" "$HARDVOXEL_SHA256"
+  fi
+
+  rm -rf "${TMP}/hardvoxel"
+  mkdir -p "${TMP}/hardvoxel"
+  tar -xzf "$archive" -C "${TMP}/hardvoxel"
+  SOURCE_BIN_DIR="${TMP}/hardvoxel"
+  [[ -x "${SOURCE_BIN_DIR}/hardvoxel" ]] || die "release is missing the hardvoxel binary"
+  [[ -x "${SOURCE_BIN_DIR}/hardvoxel-daemon" ]] || die "release is missing the hardvoxel-daemon binary"
 }
 
 sanitize_release_name() {
@@ -392,13 +362,8 @@ sanitize_release_name() {
 
 install_release() {
   local base
-  if [[ "$SOURCE_REF" != "local" ]]; then
-    base="$(sanitize_release_name "$SOURCE_REF")"
-  else
-    base="$(sanitize_release_name "$RELEASE_VERSION")"
-  fi
-  [[ -n "$base" ]] || base="release"
-
+  base="$(sanitize_release_name "${RELEASE_VERSION:-dev}")"
+  [[ -n "$base" ]] || base="dev"
   base="${base}-$(date +%Y%m%d%H%M%S)"
   RELEASE_DIR="${RELEASES_DIR}/${base}"
   if [[ -e "$RELEASE_DIR" ]]; then
@@ -406,18 +371,25 @@ install_release() {
   fi
 
   log "Installing release ${RELEASE_DIR##*/}"
-  install -d -m 0755 "$RELEASE_DIR"
-  cp -a "${SOURCE_DIR}/packages/cli/bin" "$RELEASE_DIR/"
-  cp -a "${SOURCE_DIR}/packages/cli/src" "$RELEASE_DIR/"
-  cp -a "${SOURCE_DIR}/packages/cli/package.json" "$RELEASE_DIR/"
-  if [[ -f "${SOURCE_DIR}/packages/cli/README.md" ]]; then
-    cp -a "${SOURCE_DIR}/packages/cli/README.md" "$RELEASE_DIR/"
+  install -d -m 0755 "${RELEASE_DIR}/bin"
+  install -m 0755 "${SOURCE_BIN_DIR}/hardvoxel" "${RELEASE_DIR}/bin/hardvoxel"
+  install -m 0755 "${SOURCE_BIN_DIR}/hardvoxel-daemon" "${RELEASE_DIR}/bin/hardvoxel-daemon"
+  if [[ -d "${SOURCE_BIN_DIR}/deploy" ]]; then
+    cp -a "${SOURCE_BIN_DIR}/deploy" "${RELEASE_DIR}/"
   fi
 
-  printf '{"version":"%s","ref":"%s","installed_at":"%s"}\n' \
-    "$RELEASE_VERSION" "$SOURCE_REF" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    >"${RELEASE_DIR}/release.json"
+  printf '{"version":"%s","installed_at":"%s"}\n' \
+    "$RELEASE_VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"${RELEASE_DIR}/release.json"
   chmod 0644 "${RELEASE_DIR}/release.json"
+  chown -R root:root "$RELEASE_DIR"
+}
+
+deploy_assets() {
+  if [[ -d "${RELEASE_DIR}/deploy" ]]; then
+    printf '%s' "${RELEASE_DIR}/deploy"
+  else
+    printf '%s' "${SCRIPT_DIR}/deploy"
+  fi
 }
 
 switch_release() {
@@ -439,27 +411,17 @@ prepare_current() {
 
   if [[ -d "$APP_DIR" ]]; then
     local legacy="${RELEASES_DIR}/legacy-$(date +%Y%m%d%H%M%S)"
-    log "Migrating the existing app directory to ${legacy##*/}"
+    log "Moving the pre-Go app directory to ${legacy##*/}"
     mv "$APP_DIR" "$legacy"
-    PREVIOUS_RELEASE="$legacy"
-    switch_release "$legacy"
+    warn "automatic rollback to the pre-Go release is not available"
   fi
 }
 
 install_wrappers() {
-  log "Installing CLI wrappers"
-  cat >/usr/local/bin/hardvoxel <<'EOF'
-#!/bin/sh
-exec /opt/hardvoxel/node/bin/node /opt/hardvoxel/current/bin/hardvoxel.js "$@"
-EOF
-  chmod 0755 /usr/local/bin/hardvoxel
-
-  cat >/usr/local/bin/hardvoxel-daemon <<'EOF'
-#!/bin/sh
-exec /opt/hardvoxel/node/bin/node /opt/hardvoxel/current/bin/hardvoxel-daemon.js "$@"
-EOF
-  chmod 0755 /usr/local/bin/hardvoxel-daemon
-
+  log "Installing CLI binaries"
+  rm -f /usr/local/bin/hardvoxel /usr/local/bin/hardvoxel-daemon
+  ln -sfn "${CURRENT_LINK}/bin/hardvoxel" /usr/local/bin/hardvoxel
+  ln -sfn "${CURRENT_LINK}/bin/hardvoxel-daemon" /usr/local/bin/hardvoxel-daemon
   hardvoxel version
 }
 
@@ -467,12 +429,14 @@ install_units() {
   log "Installing systemd units"
   local changed=0
   local unit
+  local assets
+  assets="$(deploy_assets)"
   for unit in hardvoxel-daemon.service hardvoxel-caddy.service; do
     if [[ -f "${SYSTEMD_DIR}/${unit}" ]] &&
-      cmp -s "${SOURCE_DIR}/deploy/systemd/${unit}" "${SYSTEMD_DIR}/${unit}"; then
+      cmp -s "${assets}/systemd/${unit}" "${SYSTEMD_DIR}/${unit}"; then
       continue
     fi
-    install -m 0644 "${SOURCE_DIR}/deploy/systemd/${unit}" "$SYSTEMD_DIR/"
+    install -m 0644 "${assets}/systemd/${unit}" "$SYSTEMD_DIR/"
     changed=1
   done
   if [[ $changed -eq 1 ]]; then
@@ -499,16 +463,8 @@ write_control_host() {
 
   if [[ ! -f "${CONFIG_DIR}/control-host" && -f "${CONFIG_DIR}/caddy.json" ]]; then
     CONTROL_HOST="$(
-      "${NODE_DIR}/bin/node" -e '
-const fs = require("node:fs");
-const config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-const routes = config.apps?.http?.servers?.srv0?.routes ?? [];
-const control = routes.find((route) => route["@id"] === "hardvoxel-control");
-const host = control?.match?.[0]?.host?.[0];
-if (host) process.stdout.write(host);
-' "${CONFIG_DIR}/caddy.json" 2>/dev/null || true
+      "${RELEASE_DIR}/bin/hardvoxel" control-host --config "${CONFIG_DIR}/caddy.json" 2>/dev/null || true
     )"
-
     if [[ -n "$CONTROL_HOST" ]]; then
       printf '%s\n' "$CONTROL_HOST" >"${CONFIG_DIR}/control-host"
       chmod 0644 "${CONFIG_DIR}/control-host"
@@ -533,7 +489,7 @@ render_caddy() {
     cp -a "${CONFIG_DIR}/caddy.json" "${CONFIG_DIR}/caddy.json.bak.$(date +%s)"
   fi
 
-  install -m 0644 "${SOURCE_DIR}/deploy/caddy/caddy.example.json" "${CONFIG_DIR}/caddy.json"
+  install -m 0644 "$(deploy_assets)/caddy/caddy.example.json" "${CONFIG_DIR}/caddy.json"
   sed -i "s/deploy\\.example\\.com/${CONTROL_HOST}/g" "${CONFIG_DIR}/caddy.json"
 
   rm -f "${CADDY_STATE_DIR}/caddy/autosave.json" \
@@ -608,27 +564,15 @@ backup_state() {
 
   BACKUP_DIR="${STATE_DIR}/backups/$(date +%Y%m%d%H%M%S)-$$"
   install -d -m 0700 "$BACKUP_DIR"
-
-  cat >"${TMP}/backup-state.mjs" <<'JS'
-import { DatabaseSync } from "node:sqlite";
-
-const [source, target] = process.argv.slice(2);
-const escaped = target.replace(/'/g, "''");
-const db = new DatabaseSync(source);
-db.exec(`VACUUM INTO '${escaped}'`);
-db.close();
-JS
-
-  if NODE_NO_WARNINGS=1 "${NODE_DIR}/bin/node" "${TMP}/backup-state.mjs" \
-    "${STATE_DIR}/state.db" "${BACKUP_DIR}/state.db"; then
+  if "${RELEASE_DIR}/bin/hardvoxel" backup \
+    --state "${STATE_DIR}/state.db" --to "${BACKUP_DIR}/state.db" >/dev/null 2>&1; then
     chmod 0600 "${BACKUP_DIR}/state.db"
     log "Backed up state to ${BACKUP_DIR}/state.db"
     return 0
   fi
 
   rm -f "${BACKUP_DIR}/state.db"
-  warn "SQLite backup failed; copying the database files directly"
-
+  warn "binary backup failed; copying the database files directly"
   cp -a "${STATE_DIR}/state.db" "${BACKUP_DIR}/state.db" || return 1
   if [[ -f "${STATE_DIR}/state.db-wal" ]]; then
     cp -a "${STATE_DIR}/state.db-wal" "${BACKUP_DIR}/state.db-wal" || return 1
@@ -639,7 +583,6 @@ JS
   if [[ -f "${STATE_DIR}/state.db-journal" ]]; then
     cp -a "${STATE_DIR}/state.db-journal" "${BACKUP_DIR}/state.db-journal" || return 1
   fi
-
   log "Backed up state files to ${BACKUP_DIR}"
 }
 
@@ -669,18 +612,12 @@ restore_state() {
 }
 
 restore_binaries() {
-  if [[ -d "${NODE_DIR}.previous" ]]; then
-    rm -rf "$NODE_DIR"
-    mv "${NODE_DIR}.previous" "$NODE_DIR"
-  fi
-
   if [[ -x /usr/local/bin/caddy.previous ]]; then
     install -m 0755 /usr/local/bin/caddy.previous /usr/local/bin/caddy
   fi
 }
 
 cleanup_binaries() {
-  rm -rf "${NODE_DIR}.previous"
   rm -f /usr/local/bin/caddy.previous
 }
 
@@ -713,15 +650,14 @@ EOF
 upgrade_hardvoxel() {
   install_user
   install_dirs
-  fetch_source
+  fetch_release
   install_release
 
   if [[ $UPGRADE_BINARIES -eq 1 ]]; then
-    install_node
     install_caddy
   else
-    log "Keeping the current Node.js and Caddy (use --upgrade-binaries to update)"
-    [[ -x "${NODE_DIR}/bin/node" ]] || install_node
+    log "Keeping the current Caddy (use --upgrade-binaries to update)"
+    [[ -x /usr/local/bin/caddy ]] || install_caddy
   fi
 
   log "Stopping the daemon (applications and ingress stay online)"
@@ -734,11 +670,11 @@ upgrade_hardvoxel() {
   fi
 
   prepare_current
-  install_wrappers
   install_units
   write_env
   write_control_host
   switch_release "$RELEASE_DIR"
+  install_wrappers
 
   if start_services; then
     cleanup_binaries
@@ -767,7 +703,7 @@ upgrade_hardvoxel() {
     die "upgrade failed and the rollback is not healthy; inspect journalctl -u hardvoxel-daemon"
   fi
 
-  die "upgrade failed and no previous release is available; inspect journalctl -u hardvoxel-daemon"
+  die "upgrade failed and no previous Go release is available; inspect journalctl -u hardvoxel-daemon"
 }
 
 summary() {
@@ -777,6 +713,7 @@ Hardvoxel is installed.
 
 Control plane: https://${CONTROL_HOST}
 Runtime:       ${RUNTIME}
+Release:       ${RELEASE_DIR}
 State:         ${STATE_DIR}
 Caddy data:    ${CADDY_STATE_DIR}
 
@@ -871,9 +808,8 @@ main() {
 
   install_user
   install_dirs
-  install_node
   install_caddy
-  fetch_source
+  fetch_release
   install_release
   switch_release "$RELEASE_DIR"
   install_wrappers

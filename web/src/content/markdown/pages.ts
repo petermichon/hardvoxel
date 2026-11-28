@@ -5,7 +5,7 @@ Hardvoxel is an open-source appliance for running prebuilt OCI images on a Linux
 
 ## What it does
 
-- Installs a local daemon, pinned Node.js, and embedded Caddy on one server.
+- Installs a Go daemon and CLI, and embedded Caddy on one server.
 - Reads hardvoxel.json and deploys prebuilt images with domains, secrets, health checks, and volumes.
 - Pulls the image, starts it without a route, waits for health, switches the Caddy route, and drains the old container.
 - Keeps deployment snapshots and rolls back by creating a new current deployment.
@@ -37,7 +37,7 @@ V1 preview. The core deploy, rollback, secrets, and upgrade paths are tested. Fr
 - A control-plane DNS name, such as deploy.example.com.
 - Ports 80 and 443 reachable from the internet.
 
-The installer installs pinned Node.js and Caddy builds, verifies their checksums, and owns ports 80 and 443. Do not run another reverse proxy on the same host.
+The installer installs pinned Hardvoxel and Caddy releases, verifies their checksums, and owns ports 80 and 443. Do not run another reverse proxy on the same host.
 
 ## Install
 
@@ -45,7 +45,7 @@ Point the control-plane hostname at the server, then run:
 
 ~~~sh
 curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
-  sudo bash -s -- --control-host deploy.example.com
+  sudo env HARDVOXEL_VERSION=0.1.0 bash -s -- --control-host deploy.example.com
 ~~~
 
 Create the first token on the server:
@@ -143,10 +143,10 @@ Rerun the installer with a pinned ref. It installs a new versioned release, back
 
 ~~~sh
 curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
-  sudo env HARDVOXEL_REF=v1.0.0 bash -s -- --upgrade
+  sudo env HARDVOXEL_VERSION=0.2.0 bash -s -- --upgrade
 ~~~
 
-If the new daemon does not become healthy, the installer switches back to the previous release and restores the state backup. Use --upgrade-binaries to update Node.js and Caddy too; that restarts Caddy and briefly interrupts ingress.
+If the new daemon does not become healthy, the installer switches back to the previous release and restores the state backup. Use --upgrade-binaries to update Caddy too; that restarts Caddy and briefly interrupts ingress.
 
 ## What it does not do
 
