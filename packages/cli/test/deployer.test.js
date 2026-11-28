@@ -254,6 +254,20 @@ describe("deployer", () => {
     expect(await drained).toBe(true);
   });
 
+  test("uses pinned image digests when provided", async () => {
+    const runtime = fakeRuntime();
+    const deployer = makeDeployer(runtime, null);
+
+    const { id } = state.applyProject("my-app", spec);
+    await deployer.deploy("my-app", spec, id, {
+      images: { web: "nginx@sha256:abc" },
+    });
+
+    expect(runtime.events).toContainEqual(["pull", "nginx@sha256:abc"]);
+    const create = runtime.events.find(([name]) => name === "create")[1];
+    expect(create.image).toBe("nginx@sha256:abc");
+  });
+
   test("removes the new container and keeps the old one when health fails", async () => {
     const old = {
       Id: "old-id",

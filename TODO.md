@@ -41,7 +41,8 @@
 - [x] Crash recovery removes failed containers and restarts the last successful deployment.
 - [x] Installer warns if full-disk encryption is not detected.
 - [ ] Remote `hardvoxel admin` over SSH verification.
-- [x] Deployment snapshots and rollback: a new current deployment from an older snapshot.
+- [x] Deployment snapshots and rollback: a new current deployment from an older snapshot with
+      recorded image digests.
 - [x] Deployment retention and pruning: 10 deployments / 30 days.
 - [ ] Fresh-server installer verification.
 - [ ] Verify an upgrade from the previous release with live application traffic.

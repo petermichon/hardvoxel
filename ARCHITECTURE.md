@@ -88,8 +88,8 @@ daemon
 - The rule: the file says what you want; the daemon says what is running. `apply` makes them match.
 - V1 has no user accounts. Tokens are the only control-plane credentials; plaintext tokens are
   never stored.
-- `apply` is a full reconcile. Services removed from the file are stopped; volumes are preserved.
-  Destructive removals require `--prune`.
+- `apply` is a full reconcile. Services removed from the file are stopped and removed; named
+  volumes are preserved. Volume deletion is a separate local admin action.
 - `rollback` creates a new deployment from an older snapshot and makes it current. The next `apply`
   creates a new deployment from the file and moves forward. There is no separate pin or override.
 - If daemon state is lost, the file re-applies the spec; secret values come from backup; container
@@ -158,7 +158,6 @@ steps. Clients do not create containers, networks, or routes directly.
 | `GET` | `/v1/projects/{project}` | `read` | Desired vs running state, health, and routes. |
 | `GET` | `/v1/projects/{project}/deployments` | `read` | Deployment history. |
 | `GET` | `/v1/deployments/{id}` | `read` | Deployment progress and result. |
-| `GET` | `/v1/deployments/{id}/events` | `read` | Progress stream. |
 | `POST` | `/v1/projects/{project}/rollback` | `deploy` | Create a new current deployment from an older snapshot. |
 | `POST` | `/v1/projects/{project}/stop` | `deploy` | Stop containers, keep state. |
 | `DELETE` | `/v1/projects/{project}` | `deploy` | Destroy containers and networks; volumes require local admin. |
@@ -168,7 +167,8 @@ steps. Clients do not create containers, networks, or routes directly.
 - All endpoints except `/v1/health` require `Authorization: Bearer hv_...`.
 - Token management and audit are not on HTTPS. They run over SSH against the local admin socket.
 - The control plane is root-equivalent. Treat every token as a high-trust credential.
-- The local admin socket uses peer credentials and is not exposed over HTTPS.
+- The local admin socket is protected by filesystem permissions (`0660`, root and the
+  `hardvoxel` group) and is not exposed over HTTPS.
 - `apply` is idempotent and serialized per project. It returns `202`; validation errors return
   `400`; runtime failures are recorded on the deployment while the old version keeps serving.
 - There are no CRUD endpoints for domains, environment variables, or individual services. Those
@@ -367,8 +367,9 @@ creates a new deployment from the file and moves forward. There is no separate p
 Snapshots do not include volumes, database contents, migrations, external services, or secret
 values. Those remain the operator's responsibility.
 
-Retention: keep the last 10 deployments or 30 days, whichever is longer. If a required image digest
-is no longer available, fail before changing the running version.
+Retention: keep the last 10 deployments or 30 days, whichever is longer. Rollback deploys the
+snapshot's recorded repository digests when they are available, so a moved tag does not silently
+change the rollback image. If only an image ID was recorded, rollback falls back to the tag.
 
 Stateless services use rolling replacement: the new container must be healthy before the route
 switches and the old container is removed. Services with volumes default to `recreate`: the old
@@ -481,7 +482,7 @@ upgrade has no application downtime. The control-plane API is unavailable for th
 - The CLI runs unprivileged and talks to the daemon over HTTPS or the admin socket.
 - The daemon has the effective privileges of the Docker socket. This is documented, not hidden.
 - Failed authentication is rate-limited and audited. Deployments and token changes are audited.
-- The access log configuration excludes `Authorization` headers.
+- Authentication headers are never logged.
 - Port conflicts on 80/443 fail before any container is changed.
 - State files and certificates are `0600`/`0700` where possible.
 - Secret values live in `0600` files outside SQLite. Containers receive read-only per-container

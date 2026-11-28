@@ -369,6 +369,9 @@ describe("daemon skeleton", () => {
     });
     expect(applied.status).toBe(202);
     daemon.state.updateDeployment(applied.body.deployment_id, "succeeded");
+    daemon.state.setDeploymentDigests(applied.body.deployment_id, {
+      web: "nginx@sha256:abc",
+    });
 
     const rolled = await apiRequest(
       daemon.apiPort(),
@@ -383,6 +386,7 @@ describe("daemon skeleton", () => {
     expect(rolled.status).toBe(202);
     expect(rolled.body.deployment_id).not.toBe(applied.body.deployment_id);
     expect(deployCalls).toHaveLength(2);
+    expect(deployCalls[1][3]).toEqual({ images: { web: "nginx@sha256:abc" } });
   });
 
   test("rejects rollback to a deployment that did not succeed", async () => {

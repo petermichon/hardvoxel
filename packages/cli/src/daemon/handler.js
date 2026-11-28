@@ -486,7 +486,11 @@ async function handleApi(req, res, parts, state, deployer, runtime, limiter, con
         detail: `${deployment.id} <- ${deploymentId}`,
       });
       Promise.resolve()
-        .then(() => deployer.deploy(project, target.spec, deployment.id))
+        .then(() =>
+          deployer.deploy(project, target.spec, deployment.id, {
+            images: target.image_digests ?? {},
+          }),
+        )
         .catch((error) => {
           console.error(
             `hardvoxel-daemon: rollback deployment ${deployment.id} failed: ${error.message}`,

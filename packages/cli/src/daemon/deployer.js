@@ -222,7 +222,7 @@ export function createDeployer(options) {
     return run;
   }
 
-  async function deploy(project, spec, deploymentId) {
+  async function deploy(project, spec, deploymentId, { images = {} } = {}) {
     return enqueue(project, async () => {
       state.updateDeployment(deploymentId, "running");
 
@@ -237,8 +237,11 @@ export function createDeployer(options) {
         existing = await runtime.listContainers(project);
 
         for (const [serviceName, service] of Object.entries(spec.services)) {
-          await runtime.pull(service.image);
-          const digest = await runtime.imageDigest(service.image);
+          const pinned = images[serviceName];
+          const image = pinned && pinned.includes("@") ? pinned : service.image;
+
+          await runtime.pull(image);
+          const digest = await runtime.imageDigest(image);
           if (digest) digests[serviceName] = digest;
 
           const strategy =
@@ -278,7 +281,7 @@ export function createDeployer(options) {
 
           const id = await runtime.create({
             name,
-            image: service.image,
+            image,
             network: networkName(project),
             aliases: [networkAlias(project, serviceName)],
             labels: {
