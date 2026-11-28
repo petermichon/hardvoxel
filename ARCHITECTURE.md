@@ -173,6 +173,8 @@ steps. Clients do not create containers, networks, or routes directly.
   `400`; runtime failures are recorded on the deployment while the old version keeps serving.
 - There are no CRUD endpoints for domains, environment variables, or individual services. Those
   are part of the spec.
+- Domains are unique across active projects. An `apply` or `rollback` that would claim another
+  project's domain returns `409`.
 - Scripts and CI are clients of this API. They run on the client, not inside the daemon.
 - The CLI is the reference client and may compose read-modify-write operations for UX.
 - Low-level admin or debug endpoints, if any, are separate and unsupported.

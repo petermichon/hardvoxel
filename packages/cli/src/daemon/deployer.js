@@ -386,6 +386,14 @@ export function createDeployer(options) {
           }
         }
 
+        if (ingress) {
+          try {
+            await reconcileRoutes();
+          } catch (reconcileError) {
+            logger.warn(`could not restore routes after a failed deploy: ${reconcileError.message}`);
+          }
+        }
+
         state.updateDeployment(deploymentId, "failed", error.message);
         pruneDeployments(project);
         throw error;
@@ -403,6 +411,7 @@ export function createDeployer(options) {
 
   async function collectRoutes({ projectSpecs = new Map(), overrides = new Map() } = {}) {
     const routes = [];
+    const hosts = new Set();
 
     for (const record of state.listProjects()) {
       const spec =
@@ -416,9 +425,13 @@ export function createDeployer(options) {
 
       for (const [serviceName, service] of Object.entries(spec.services)) {
         if (!service.domain) continue;
+        if (hosts.has(service.domain)) {
+          throw new DeployError(`domain "${service.domain}" is claimed by more than one project`);
+        }
 
         const override = overrides.get(`${record.project}/${serviceName}`);
         if (override) {
+          hosts.add(service.domain);
           routes.push(override);
           continue;
         }
@@ -427,7 +440,10 @@ export function createDeployer(options) {
         if (!container) continue;
 
         const hostPort = publishedPort(container, service.port);
-        if (hostPort) routes.push({ host: service.domain, upstream: `127.0.0.1:${hostPort}` });
+        if (hostPort) {
+          hosts.add(service.domain);
+          routes.push({ host: service.domain, upstream: `127.0.0.1:${hostPort}` });
+        }
       }
     }
 
@@ -449,7 +465,13 @@ export function createDeployer(options) {
 
   async function recover() {
     for (const record of state.listProjects()) {
-      const containers = await runtime.listContainers(record.project);
+      let containers;
+      try {
+        containers = await runtime.listContainers(record.project);
+      } catch (error) {
+        logger.warn(`could not inspect containers for ${record.project}: ${error.message}`);
+        continue;
+      }
 
       for (const container of containers) {
         const deploymentId = container.Config?.Labels?.["hardvoxel.deployment"];

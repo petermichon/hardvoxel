@@ -636,6 +636,9 @@ JS
   if [[ -f "${STATE_DIR}/state.db-shm" ]]; then
     cp -a "${STATE_DIR}/state.db-shm" "${BACKUP_DIR}/state.db-shm" || return 1
   fi
+  if [[ -f "${STATE_DIR}/state.db-journal" ]]; then
+    cp -a "${STATE_DIR}/state.db-journal" "${BACKUP_DIR}/state.db-journal" || return 1
+  fi
 
   log "Backed up state files to ${BACKUP_DIR}"
 }
@@ -648,13 +651,17 @@ restore_state() {
 
   log "Restoring state from ${BACKUP_DIR}"
   systemctl stop hardvoxel-daemon.service 2>/dev/null || true
-  rm -f "${STATE_DIR}/state.db" "${STATE_DIR}/state.db-wal" "${STATE_DIR}/state.db-shm"
+  rm -f "${STATE_DIR}/state.db" "${STATE_DIR}/state.db-wal" "${STATE_DIR}/state.db-shm" \
+    "${STATE_DIR}/state.db-journal"
   cp -a "${BACKUP_DIR}/state.db" "${STATE_DIR}/state.db"
   if [[ -f "${BACKUP_DIR}/state.db-wal" ]]; then
     cp -a "${BACKUP_DIR}/state.db-wal" "${STATE_DIR}/state.db-wal"
   fi
   if [[ -f "${BACKUP_DIR}/state.db-shm" ]]; then
     cp -a "${BACKUP_DIR}/state.db-shm" "${STATE_DIR}/state.db-shm"
+  fi
+  if [[ -f "${BACKUP_DIR}/state.db-journal" ]]; then
+    cp -a "${BACKUP_DIR}/state.db-journal" "${STATE_DIR}/state.db-journal"
   fi
 
   chown root:"$ADMIN_GROUP" "${STATE_DIR}/state.db"

@@ -229,6 +229,22 @@ describe("daemon skeleton", () => {
     expect(response.body.error).toMatch(/control-plane hostname/);
   });
 
+  test("rejects a domain already used by another project", async () => {
+    const token = await createToken();
+    const first = await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
+      token,
+      body: spec,
+    });
+    expect(first.status).toBe(202);
+
+    const second = await apiRequest(daemon.apiPort(), "POST", "/v1/projects/other-app/apply", {
+      token,
+      body: { ...spec, project: "other-app" },
+    });
+    expect(second.status).toBe(409);
+    expect(second.body.error).toMatch(/already used by project "my-app"/);
+  });
+
   test("rate limits repeated invalid tokens", async () => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const response = await apiRequest(daemon.apiPort(), "GET", "/v1/projects", {

@@ -335,9 +335,24 @@ export function validateConfig(raw, source = "hardvoxel.json", options = {}) {
   }
 
   const services = {};
+  const domains = new Map();
   for (const name of names) {
     assertName(name, source, `service name "${name}"`);
+    if (`hv-${raw.project}-${name}`.length > 63) {
+      fail(source, `services.${name}: project and service names are too long combined`);
+    }
     services[name] = parseService(raw.services[name], source, name, options);
+
+    const domain = services[name].domain;
+    if (domain) {
+      if (domains.has(domain)) {
+        fail(
+          source,
+          `services.${domains.get(domain)} and services.${name} both use domain "${domain}"`,
+        );
+      }
+      domains.set(domain, name);
+    }
   }
 
   return { version, project: raw.project, services };

@@ -52,6 +52,14 @@ describe("parseConfig", () => {
     expect(() => parseConfig(JSON.stringify(config))).toThrow(/must look like/);
   });
 
+  test("rejects names that would exceed the network alias limit", () => {
+    const config = {
+      project: "a".repeat(60),
+      services: { web: { image: "nginx" } },
+    };
+    expect(() => parseConfig(JSON.stringify(config))).toThrow(/too long combined/);
+  });
+
   test("accepts an explicit host address on a published port", () => {
     const config = {
       project: "my-app",
@@ -201,6 +209,19 @@ describe("v1 config fields", () => {
     expect(() =>
       validateConfig(config, "config", { controlHost: "deploy.example.com" }),
     ).toThrow(/control-plane hostname/);
+  });
+
+  test("rejects duplicate domains in one project", () => {
+    const config = {
+      version: 1,
+      project: "my-app",
+      services: {
+        web: { image: "nginx", domain: "app.example.com", port: 80 },
+        api: { image: "nginx", domain: "app.example.com", port: 8080 },
+      },
+    };
+
+    expect(() => validateConfig(config)).toThrow(/both use domain/);
   });
 
   test("rejects duplicate secrets", () => {

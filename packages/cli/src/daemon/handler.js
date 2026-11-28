@@ -45,6 +45,26 @@ async function readJson(req) {
   }
 }
 
+function domainConflict(state, project, spec) {
+  const desired = new Set();
+  for (const service of Object.values(spec.services ?? {})) {
+    if (service.domain) desired.add(service.domain);
+  }
+  if (desired.size === 0) return null;
+
+  for (const record of state.listProjects()) {
+    if (record.project === project || record.stopped_at) continue;
+
+    for (const service of Object.values(record.spec.services ?? {})) {
+      if (service.domain && desired.has(service.domain)) {
+        return { domain: service.domain, project: record.project };
+      }
+    }
+  }
+
+  return null;
+}
+
 function audit(state, event) {
   try {
     state.recordAudit(event);
@@ -400,6 +420,14 @@ async function handleApi(req, res, parts, state, deployer, runtime, limiter, con
       );
     }
 
+    const conflict = domainConflict(state, project, spec);
+    if (conflict) {
+      throw new HttpError(
+        409,
+        `domain "${conflict.domain}" is already used by project "${conflict.project}"`,
+      );
+    }
+
     const deployment = state.applyProject(project, spec);
     audit(state, {
       actor: token.name,
@@ -475,6 +503,14 @@ async function handleApi(req, res, parts, state, deployer, runtime, limiter, con
       }
       if (target.status !== "succeeded") {
         throw new HttpError(400, "only succeeded deployments can be rolled back");
+      }
+
+      const conflict = domainConflict(state, project, target.spec);
+      if (conflict) {
+        throw new HttpError(
+          409,
+          `domain "${conflict.domain}" is already used by project "${conflict.project}"`,
+        );
       }
       if (!deployer) throw new HttpError(500, "deployer is not configured");
 
