@@ -70,7 +70,12 @@ if [[ -z "$CADDY_BIN" ]]; then
   download \
     "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_${CADDY_ARCH}.tar.gz" \
     "$TMP/caddy.tar.gz"
-  verify_sha512 "$TMP/caddy.tar.gz" "$CADDY_SHA"
+  case "$CADDY_ARCH" in
+    amd64) caddy_sha="$CADDY_SHA_AMD64" ;;
+    arm64) caddy_sha="$CADDY_SHA_ARM64" ;;
+    *) die "unsupported architecture: $CADDY_ARCH" ;;
+  esac
+  verify_sha512 "$TMP/caddy.tar.gz" "$caddy_sha"
   tar -xzf "$TMP/caddy.tar.gz" -C "$TMP" caddy
 fi
 [[ -x "$CADDY_BIN" ]] || die "Caddy is not executable: $CADDY_BIN"
