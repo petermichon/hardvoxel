@@ -233,6 +233,56 @@ describe("CLI up and status", () => {
     }
   });
 
+  test("removes a project", async () => {
+    const server = createServer((req, res) => {
+      if (req.method === "DELETE" && req.url === "/v1/projects/my-app") {
+        json(res, 200, { project: "my-app", removed: true });
+        return;
+      }
+      json(res, 404, { error: "not found" });
+    });
+    await listen(server);
+
+    process.env.HARDVOXEL_URL = `http://127.0.0.1:${server.address().port}`;
+    process.env.HARDVOXEL_TOKEN = "hv_test";
+
+    try {
+      await main(["down", "my-app", "--json"]);
+    } finally {
+      await close(server);
+    }
+  });
+
+  test("rolls back to a succeeded deployment", async () => {
+    const server = createServer((req, res) => {
+      if (req.method === "POST" && req.url === "/v1/projects/my-app/rollback") {
+        json(res, 202, { deployment_id: "d2", project: "my-app", status: "pending" });
+        return;
+      }
+      if (req.method === "GET" && req.url === "/v1/deployments/d2") {
+        json(res, 200, {
+          id: "d2",
+          project: "my-app",
+          status: "succeeded",
+          created_at: "2026-01-01T00:00:00.000Z",
+          error: null,
+        });
+        return;
+      }
+      json(res, 404, { error: "not found" });
+    });
+    await listen(server);
+
+    process.env.HARDVOXEL_URL = `http://127.0.0.1:${server.address().port}`;
+    process.env.HARDVOXEL_TOKEN = "hv_test";
+
+    try {
+      await main(["rollback", "d1", "--project", "my-app", "--json"]);
+    } finally {
+      await close(server);
+    }
+  });
+
   test("prints status as JSON", async () => {
     const server = createServer((req, res) => {
       if (req.method === "GET" && req.url === "/v1/projects/my-app") {

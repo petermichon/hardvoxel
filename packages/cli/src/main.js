@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import { down, logs as localLogs, status as localStatus, up as localUp } from "./commands.js";
+import { down as localDown, logs as localLogs, status as localStatus, up as localUp } from "./commands.js";
 import { loadConfig } from "./config.js";
 import { ApiError, adminRequest, apiRequest } from "./client/api.js";
 import {
@@ -29,6 +29,8 @@ Usage:
   hardvoxel status [project] [--server <name>] [--json]
   hardvoxel deployments [project] [--server <name>] [--json]
   hardvoxel logs <service> [--project <name>] [--no-follow] [--server <name>]
+  hardvoxel down [project] [--server <name>] [--json]
+  hardvoxel rollback <deployment-id> [--project <name>] [--server <name>] [--json]
   hardvoxel server list
   hardvoxel admin token create --name <name> [--scopes deploy,read]
   hardvoxel admin token list
@@ -187,7 +189,7 @@ async function login(url, flags) {
   }
 }
 
-async function waitForDeployment(server, deploymentId, json) {
+async function waitForDeployment(server, deploymentId, json, successVerb = "Deployed") {
   const deadline = Date.now() + 15 * 60 * 1000;
   let lastStatus = null;
 
@@ -201,7 +203,7 @@ async function waitForDeployment(server, deploymentId, json) {
 
     if (deployment.status === "succeeded") {
       if (json) console.log(JSON.stringify(deployment, null, 2));
-      else console.log(`Deployed ${deployment.project}`);
+      else console.log(`${successVerb} ${deployment.project}`);
       return deployment;
     }
 
@@ -232,6 +234,9 @@ async function up(flags) {
 
 function printStatus(server, record, deployments) {
   console.log(`${record.project}  ${server.url}`);
+  if (record.stopped_at) {
+    console.log(`  state       stopped  ${record.stopped_at}`);
+  }
   const latest = deployments.deployments?.[0];
   if (latest) {
     console.log(
@@ -291,6 +296,34 @@ async function deployments(project, flags) {
       `${deployment.id}  ${deployment.status.padEnd(9)}  ${deployment.created_at}`,
     );
   }
+}
+
+async function down(project, flags) {
+  const name = loadProject(flags, project);
+  const server = resolveServer(readCliConfig(), flags.server);
+  const result = await apiRequest(server, `/v1/projects/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
+
+  if (flags.json) console.log(JSON.stringify(result, null, 2));
+  else console.log(`Removed ${name}`);
+}
+
+async function rollback(deploymentId, flags) {
+  if (!deploymentId) {
+    throw new Error("usage: hardvoxel rollback <deployment-id>");
+  }
+
+  const name = loadProject(flags, null);
+  const server = resolveServer(readCliConfig(), flags.server);
+
+  const applied = await apiRequest(
+    server,
+    `/v1/projects/${encodeURIComponent(name)}/rollback`,
+    { method: "POST", body: { deployment_id: deploymentId } },
+  );
+
+  await waitForDeployment(server, applied.deployment_id, flags.json, "Rolled back");
 }
 
 async function logs(service, flags) {
@@ -466,7 +499,7 @@ function runLocal(command, rest, flags) {
       localUp(config);
       return;
     case "down":
-      down(config);
+      localDown(config);
       return;
     case "status":
       localStatus(config);
@@ -522,6 +555,12 @@ export async function main(argv) {
       return;
     case "logs":
       await logs(rest[0], flags);
+      return;
+    case "down":
+      await down(rest[0], flags);
+      return;
+    case "rollback":
+      await rollback(rest[0], flags);
       return;
     case "admin":
       await admin(rest, flags);

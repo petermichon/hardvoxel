@@ -317,6 +317,11 @@ export function createDeployer(options) {
         }
 
         state.updateDeployment(deploymentId, "succeeded");
+        try {
+          state.markProjectStarted(project);
+        } catch (error) {
+          logger.warn(`could not clear stopped state for ${project}: ${error.message}`);
+        }
       } catch (error) {
         for (const item of prepared) {
           try {
@@ -342,8 +347,8 @@ export function createDeployer(options) {
     });
   }
 
-  async function reconcile() {
-    if (!ingress || queues.size > 0) return;
+  async function reconcileRoutes() {
+    if (!ingress) return;
 
     const routes = [];
     for (const record of state.listProjects()) {
@@ -363,5 +368,47 @@ export function createDeployer(options) {
     await ingress.setRoutes(routes);
   }
 
-  return { deploy, reconcile };
+  async function reconcile() {
+    if (queues.size > 0) return;
+    await reconcileRoutes();
+  }
+
+  async function stop(project) {
+    return enqueue(project, async () => {
+      const containers = await runtime.listContainers(project);
+      for (const container of containers) {
+        if (container.State?.Running === false) continue;
+        await runtime.stop(container.Id);
+      }
+
+      state.markProjectStopped(project);
+
+      try {
+        await reconcileRoutes();
+      } catch (error) {
+        logger.warn(`could not reconcile routes after stop: ${error.message}`);
+      }
+    });
+  }
+
+  async function down(project) {
+    return enqueue(project, async () => {
+      const containers = await runtime.listContainers(project);
+      for (const container of containers) {
+        await runtime.remove(container.Id);
+        cleanupSecretCopies(secretRunRoot, stripContainerName(container.Name));
+      }
+
+      await runtime.removeNetwork(project);
+      state.markProjectStopped(project);
+
+      try {
+        await reconcileRoutes();
+      } catch (error) {
+        logger.warn(`could not reconcile routes after down: ${error.message}`);
+      }
+    });
+  }
+
+  return { deploy, reconcile, stop, down };
 }

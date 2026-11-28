@@ -13,15 +13,20 @@ export function buildAppRoute(routes, routeId = "hardvoxel-apps") {
     handle: [
       {
         handler: "subroute",
-        routes: routes.map((route) => ({
-          match: [{ host: [route.host] }],
-          handle: [
-            {
-              handler: "reverse_proxy",
-              upstreams: [{ dial: route.upstream }],
-            },
-          ],
-        })),
+        routes: [
+          ...routes.map((route) => ({
+            match: [{ host: [route.host] }],
+            handle: [
+              {
+                handler: "reverse_proxy",
+                upstreams: [{ dial: route.upstream }],
+              },
+            ],
+          })),
+          {
+            handle: [{ handler: "static_response", status_code: 404 }],
+          },
+        ],
       },
     ],
   };

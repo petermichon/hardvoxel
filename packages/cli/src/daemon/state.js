@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS projects (
   name TEXT PRIMARY KEY,
   spec_json TEXT NOT NULL,
   spec_hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  stopped_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS deployments (
@@ -59,6 +60,11 @@ export class StateStore {
       this.db.exec("ALTER TABLE deployments ADD COLUMN image_digests_json TEXT");
     }
 
+    const projectColumns = this.db.prepare("PRAGMA table_info(projects)").all();
+    if (!projectColumns.some((column) => column.name === "stopped_at")) {
+      this.db.exec("ALTER TABLE projects ADD COLUMN stopped_at TEXT");
+    }
+
     this.db
       .prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)")
       .run("schema_version", "1");
@@ -70,15 +76,14 @@ export class StateStore {
 
   applyProject(project, spec) {
     const now = new Date().toISOString();
-    const id = randomUUID();
     const specJson = JSON.stringify(spec);
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db
         .prepare(
-          `INSERT INTO projects (name, spec_json, spec_hash, updated_at)
-           VALUES (?, ?, ?, ?)
+          `INSERT INTO projects (name, spec_json, spec_hash, updated_at, stopped_at)
+           VALUES (?, ?, ?, ?, NULL)
            ON CONFLICT(name) DO UPDATE SET
              spec_json = excluded.spec_json,
              spec_hash = excluded.spec_hash,
@@ -86,25 +91,35 @@ export class StateStore {
         )
         .run(project, specJson, hashSpec(spec), now);
 
-      this.db
-        .prepare(
-          `INSERT INTO deployments (id, project, spec_json, status, created_at)
-           VALUES (?, ?, ?, ?, ?)`,
-        )
-        .run(id, project, specJson, "pending", now);
-
+      const deployment = this.createDeployment(project, spec);
       this.db.exec("COMMIT");
+      return deployment;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  createDeployment(project, spec) {
+    const now = new Date().toISOString();
+    const id = randomUUID();
+    const specJson = JSON.stringify(spec);
+
+    this.db
+      .prepare(
+        `INSERT INTO deployments (id, project, spec_json, status, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(id, project, specJson, "pending", now);
 
     return { id, project, status: "pending", created_at: now };
   }
 
   getProject(project) {
     const row = this.db
-      .prepare("SELECT name, spec_json, spec_hash, updated_at FROM projects WHERE name = ?")
+      .prepare(
+        "SELECT name, spec_json, spec_hash, updated_at, stopped_at FROM projects WHERE name = ?",
+      )
       .get(project);
     if (!row) return null;
     return {
@@ -112,19 +127,33 @@ export class StateStore {
       spec: JSON.parse(row.spec_json),
       spec_hash: row.spec_hash,
       updated_at: row.updated_at,
+      stopped_at: row.stopped_at,
     };
   }
 
   listProjects() {
     return this.db
-      .prepare("SELECT name, spec_json, spec_hash, updated_at FROM projects ORDER BY name")
+      .prepare(
+        "SELECT name, spec_json, spec_hash, updated_at, stopped_at FROM projects ORDER BY name",
+      )
       .all()
       .map((row) => ({
         project: row.name,
         spec: JSON.parse(row.spec_json),
         spec_hash: row.spec_hash,
         updated_at: row.updated_at,
+        stopped_at: row.stopped_at,
       }));
+  }
+
+  markProjectStopped(project) {
+    this.db
+      .prepare("UPDATE projects SET stopped_at = ? WHERE name = ?")
+      .run(new Date().toISOString(), project);
+  }
+
+  markProjectStarted(project) {
+    this.db.prepare("UPDATE projects SET stopped_at = NULL WHERE name = ?").run(project);
   }
 
   getDeployment(id) {

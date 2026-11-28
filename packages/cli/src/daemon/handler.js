@@ -210,15 +210,65 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
 
   if (req.method === "POST" && parts.length === 4 && parts[0] === "v1" && parts[1] === "projects") {
     const action = parts[3];
-    if (action === "rollback" || action === "stop") {
+    const project = decodePart(parts[2]);
+
+    if (action === "rollback") {
       requireToken(req, state, "deploy");
-      throw new HttpError(501, `${action} is not implemented in this build`);
+      if (!state.getProject(project)) throw new HttpError(404, "project not found");
+
+      const body = await readJson(req);
+      const deploymentId = body?.deployment_id;
+      if (typeof deploymentId !== "string" || !deploymentId) {
+        throw new HttpError(400, "deployment_id is required");
+      }
+
+      const target = state.getDeployment(deploymentId);
+      if (!target || target.project !== project) {
+        throw new HttpError(404, "deployment not found");
+      }
+      if (target.status !== "succeeded") {
+        throw new HttpError(400, "only succeeded deployments can be rolled back");
+      }
+      if (!deployer) throw new HttpError(500, "deployer is not configured");
+
+      const deployment = state.createDeployment(project, target.spec);
+      Promise.resolve()
+        .then(() => deployer.deploy(project, target.spec, deployment.id))
+        .catch((error) => {
+          console.error(
+            `hardvoxel-daemon: rollback deployment ${deployment.id} failed: ${error.message}`,
+          );
+        });
+
+      return sendJson(res, 202, {
+        deployment_id: deployment.id,
+        project,
+        status: deployment.status,
+      });
+    }
+
+    if (action === "stop") {
+      requireToken(req, state, "deploy");
+      if (!state.getProject(project)) throw new HttpError(404, "project not found");
+      if (!deployer || typeof deployer.stop !== "function") {
+        throw new HttpError(500, "deployer is not configured");
+      }
+
+      await deployer.stop(project);
+      return sendJson(res, 200, { project, stopped: true });
     }
   }
 
   if (req.method === "DELETE" && parts.length === 3 && parts[0] === "v1" && parts[1] === "projects") {
     requireToken(req, state, "deploy");
-    throw new HttpError(501, "destroy is not implemented in this build");
+    const project = decodePart(parts[2]);
+    if (!state.getProject(project)) throw new HttpError(404, "project not found");
+    if (!deployer || typeof deployer.down !== "function") {
+      throw new HttpError(500, "deployer is not configured");
+    }
+
+    await deployer.down(project);
+    return sendJson(res, 200, { project, removed: true });
   }
 
   if (

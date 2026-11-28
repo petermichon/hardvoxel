@@ -25,6 +25,9 @@ describe("buildAppRoute", () => {
                 },
               ],
             },
+            {
+              handle: [{ handler: "static_response", status_code: 404 }],
+            },
           ],
         },
       ],

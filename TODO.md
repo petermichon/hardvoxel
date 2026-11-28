@@ -18,6 +18,7 @@
 - [x] Log streaming through the daemon.
 - [x] Installer: pinned Node/Caddy, checksums, users/dirs, systemd units, Caddy bootstrap, health checks.
 - [x] Caddy end-to-end routing test: control plane and app host on local high ports.
+- [x] Down, stop, and rollback: container/network removal, stopped state, snapshot rollback, and 404 fallback.
 - [x] Podman and CLI integration smoke tests.
 
 ## v1 platform
@@ -34,9 +35,9 @@
 - [ ] `hardvoxel secret set/list/rm` over SSH admin; hidden prompt and stdin.
 - [ ] Audit secret set/rm by name; never log values.
 - [ ] Installer warns if full-disk encryption is not detected.
-- [ ] `down`, `rollback`, and remote `hardvoxel admin` over SSH verification.
-- [ ] Deployment snapshots and rollback: a new current deployment from an older snapshot, with
-      10-deployment / 30-day retention.
+- [ ] Remote `hardvoxel admin` over SSH verification.
+- [x] Deployment snapshots and rollback: a new current deployment from an older snapshot.
+- [ ] Deployment retention and pruning: 10 deployments / 30 days.
 - [ ] Fresh-server installer verification.
 - [ ] Tests: unit, CLI config/auth/streaming, Caddy config rendering, auth scopes, expiry, revocation,
       secret permissions, missing secrets, env fallback, rotation, rollback creates a new deployment,

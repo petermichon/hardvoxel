@@ -22,6 +22,8 @@ let dir;
 let daemon;
 let deployCalls;
 let reconcileCalls;
+let stopCalls;
+let downCalls;
 
 function fakeDeployer() {
   return {
@@ -30,6 +32,12 @@ function fakeDeployer() {
     },
     async reconcile() {
       reconcileCalls += 1;
+    },
+    async stop(project) {
+      stopCalls.push(project);
+    },
+    async down(project) {
+      downCalls.push(project);
     },
   };
 }
@@ -86,6 +94,8 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "hardvoxel-daemon-"));
   deployCalls = [];
   reconcileCalls = 0;
+  stopCalls = [];
+  downCalls = [];
   daemon = await createDaemon({
     statePath: join(dir, "state.db"),
     adminSocket: join(dir, "admin.sock"),
@@ -216,6 +226,80 @@ describe("daemon skeleton", () => {
 
     const after = await apiRequest(daemon.apiPort(), "GET", "/v1/projects/my-app", { token });
     expect(after.status).toBe(401);
+  });
+
+  test("stops a project", async () => {
+    const token = await createToken();
+    await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
+      token,
+      body: spec,
+    });
+
+    const response = await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/stop", {
+      token,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.stopped).toBe(true);
+    expect(stopCalls).toEqual(["my-app"]);
+  });
+
+  test("removes a project", async () => {
+    const token = await createToken();
+    await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
+      token,
+      body: spec,
+    });
+
+    const response = await apiRequest(daemon.apiPort(), "DELETE", "/v1/projects/my-app", {
+      token,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.removed).toBe(true);
+    expect(downCalls).toEqual(["my-app"]);
+  });
+
+  test("creates a new deployment from a succeeded snapshot on rollback", async () => {
+    const token = await createToken();
+    const applied = await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
+      token,
+      body: spec,
+    });
+    expect(applied.status).toBe(202);
+    daemon.state.updateDeployment(applied.body.deployment_id, "succeeded");
+
+    const rolled = await apiRequest(
+      daemon.apiPort(),
+      "POST",
+      "/v1/projects/my-app/rollback",
+      {
+        token,
+        body: { deployment_id: applied.body.deployment_id },
+      },
+    );
+
+    expect(rolled.status).toBe(202);
+    expect(rolled.body.deployment_id).not.toBe(applied.body.deployment_id);
+    expect(deployCalls).toHaveLength(2);
+  });
+
+  test("rejects rollback to a deployment that did not succeed", async () => {
+    const token = await createToken();
+    const applied = await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
+      token,
+      body: spec,
+    });
+
+    const rolled = await apiRequest(
+      daemon.apiPort(),
+      "POST",
+      "/v1/projects/my-app/rollback",
+      {
+        token,
+        body: { deployment_id: applied.body.deployment_id },
+      },
+    );
+
+    expect(rolled.status).toBe(400);
   });
 
   test("keeps the applied spec across a restart", async () => {

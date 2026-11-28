@@ -35,9 +35,11 @@ local daemon and an embedded Caddy ingress.
 - [ ] `hardvoxel secret set/list/rm` over SSH admin.
 - [x] Secret validation before deploy.
 - [x] Health-gated rolling and recreate deploys.
-- [ ] Rollback from deployment snapshots.
-- [x] CLI over HTTPS: `login`, `up`, `status`, `deployments`, `logs`, `server`, and local admin tokens.
-- [ ] `down`, `rollback`, and remote admin over SSH verification.
+- [x] CLI over HTTPS: `login`, `up`, `status`, `deployments`, `logs`, `down`, `rollback`, `server`,
+      and local admin tokens.
+- [ ] Remote admin over SSH verification.
+- [x] Deployment snapshots and rollback.
+- [ ] Deployment retention and pruning.
 - [x] Installer script: pinned Node/Caddy, systemd units, Caddy bootstrap, and service checks.
 - [ ] Fresh-server installer verification with real DNS and TLS.
 - [ ] Migration from the alpha `hardvoxel.json` workflow.

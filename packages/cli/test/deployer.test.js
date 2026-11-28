@@ -56,9 +56,16 @@ function fakeRuntime({ containers = [], ip = "10.0.0.2" } = {}) {
     },
     async stop(id) {
       events.push(["stop", id]);
+      const container = containers.find((item) => item.Id === id);
+      if (container) container.State = { ...container.State, Running: false };
     },
     async remove(id) {
       events.push(["remove", id]);
+      const index = containers.findIndex((item) => item.Id === id);
+      if (index >= 0) containers.splice(index, 1);
+    },
+    async removeNetwork(project) {
+      events.push(["removeNetwork", project]);
     },
     async inspect(id) {
       events.push(["inspect", id]);
@@ -238,6 +245,55 @@ describe("deployer", () => {
     expect(create.mounts).toHaveLength(1);
     expect(create.mounts[0].target).toBe("/run/secrets/db_password");
     expect(create.mounts[0].source.endsWith("db_password")).toBe(true);
+  });
+
+  test("stops a project and clears its routes", async () => {
+    const container = {
+      Id: "old-id",
+      Name: "/hv-my-app-web-old",
+      State: { Running: true },
+      Created: "2026-01-01T00:00:00Z",
+      Config: { Labels: { "hardvoxel.service": "web" } },
+      NetworkSettings: {
+        Networks: { "hv-my-app": { IPAddress: "10.0.0.4" } },
+        Ports: { "80/tcp": [{ HostIp: "127.0.0.1", HostPort: "18081" }] },
+      },
+    };
+    const runtime = fakeRuntime({ containers: [container] });
+    const ingress = fakeIngress();
+    const deployer = makeDeployer(runtime, ingress);
+
+    state.applyProject("my-app", spec);
+    await deployer.stop("my-app");
+
+    expect(runtime.events).toContainEqual(["stop", "old-id"]);
+    expect(state.getProject("my-app").stopped_at).toBeString();
+    expect(ingress.events.at(-1)).toEqual(["routes", []]);
+  });
+
+  test("removes a project's containers, network, and routes", async () => {
+    const container = {
+      Id: "old-id",
+      Name: "/hv-my-app-web-old",
+      State: { Running: true },
+      Created: "2026-01-01T00:00:00Z",
+      Config: { Labels: { "hardvoxel.service": "web" } },
+      NetworkSettings: {
+        Networks: { "hv-my-app": { IPAddress: "10.0.0.4" } },
+        Ports: { "80/tcp": [{ HostIp: "127.0.0.1", HostPort: "18081" }] },
+      },
+    };
+    const runtime = fakeRuntime({ containers: [container] });
+    const ingress = fakeIngress();
+    const deployer = makeDeployer(runtime, ingress);
+
+    state.applyProject("my-app", spec);
+    await deployer.down("my-app");
+
+    expect(runtime.events).toContainEqual(["remove", "old-id"]);
+    expect(runtime.events).toContainEqual(["removeNetwork", "my-app"]);
+    expect(state.getProject("my-app").stopped_at).toBeString();
+    expect(ingress.events.at(-1)).toEqual(["routes", []]);
   });
 
   test("reconciles routes from the newest running container per service", async () => {

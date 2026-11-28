@@ -131,6 +131,14 @@ export function createRuntime(options = {}) {
     await run(["network", "create", "--label", `hardvoxel.project=${project}`, name]);
   }
 
+  async function removeNetwork(project) {
+    try {
+      await run(["network", "rm", networkName(project)]);
+    } catch (error) {
+      if (!(error instanceof RuntimeError) || error.code !== "not_found") throw error;
+    }
+  }
+
   async function create(container) {
     const { stdout } = await run(buildCreateArgs(container));
     const id = stdout.trim();
@@ -207,6 +215,7 @@ export function createRuntime(options = {}) {
     command,
     pull,
     ensureNetwork,
+    removeNetwork,
     create,
     start,
     stop,

@@ -65,8 +65,8 @@ daemon
 - `hardvoxel admin ...` runs over SSH against the local admin socket.
 - Keeps `up`, `down`, `status`, and `logs`, and adds `rollback`.
 - The alpha direct-to-Docker path remains available with `--local`.
-- The HTTPS CLI implements `login`, `up`, `status`, `deployments`, `logs`, `server`, and local admin
-  token commands.
+- The HTTPS CLI implements `login`, `up`, `status`, `deployments`, `logs`, `down`, `rollback`,
+  `server`, and local admin token commands.
 
 ### Daemon
 
