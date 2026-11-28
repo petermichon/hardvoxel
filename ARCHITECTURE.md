@@ -405,6 +405,26 @@ removes it. In-flight requests finish before removal.
 Caddy is a separate process, not a library inside the daemon. Ingress should not depend on the
 daemon's lifetime.
 
+## Testing
+
+The pure decision layer is tested without IO. The imperative shell is tested at three levels:
+
+- Unit and adapter tests inject `runtime.Interface`, `ingress.Ingress`, `command.Runner`, and
+  `command.SSHRunner`.
+- `test/e2e.sh` runs real Podman or Docker with Caddy for deploy, routing, secrets, rollback, and
+  recovery.
+- `test/sandbox/` runs real Caddy and Pebble for ACME certificate issuance.
+- `test/registry.sh` runs a real authenticated registry and verifies that a deploy without
+  credentials fails and a deploy with credentials pulls and runs.
+- `test/ssh-admin.sh` runs a real sshd and verifies token and audit commands over SSH.
+
+These tests use fake DNS and a local CA, not public DNS or Let's Encrypt. A fresh VPS test is still
+required for kernel, firewall, disk, and public CA behavior.
+
+The SSH test keeps the daemon and admin socket inside the simulated remote host. It does not mount
+the host admin socket into a container: SELinux correctly denies a container `connectto` an
+unconfined host socket.
+
 ## Networking
 
 ```text

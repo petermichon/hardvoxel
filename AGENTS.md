@@ -32,6 +32,8 @@ make e2e
 - `web/` — TanStack Start site. Routes in `web/src/routes`, copy and data in `web/src/content`.
 - `test/e2e.sh` — real Podman/Docker + Caddy smoke test.
 - `test/sandbox/` — offline Pebble + Caddy ACME sandbox.
+- `test/registry.sh` — private registry auth + deploy test.
+- `test/ssh-admin.sh` — SSH admin integration test.
 - `web/tests/` — web tests.
 
 ## Rules

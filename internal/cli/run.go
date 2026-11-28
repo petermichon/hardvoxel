@@ -18,8 +18,13 @@ import (
 	"github.com/petermichon/hardvoxel/internal/version"
 )
 
-// Run executes the CLI.
+// Run executes the CLI with the host process dependencies.
 func Run(ctx context.Context, args []string, out, errOut io.Writer) error {
+	return RunWith(ctx, args, out, errOut, DefaultDependencies())
+}
+
+// RunWith executes the CLI with explicit process dependencies.
+func RunWith(ctx context.Context, args []string, out, errOut io.Writer, deps Dependencies) error {
 	flags, positional, err := ParseArgs(args)
 	if err != nil {
 		return err
@@ -33,21 +38,21 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer) error {
 		return nil
 	}
 
-	command := positional[0]
+	commandName := positional[0]
 	rest := positional[1:]
-	if command == "help" {
+	if commandName == "help" {
 		fmt.Fprint(out, helpText())
 		return nil
 	}
-	if command == "version" {
+	if commandName == "version" {
 		fmt.Fprintln(out, version.Version)
 		return nil
 	}
 	if flags.Local {
-		return runLocal(ctx, command, rest, flags, out, errOut)
+		return runLocal(ctx, commandName, rest, flags, out, errOut, deps.Exec)
 	}
 
-	switch command {
+	switch commandName {
 	case "login":
 		return login(ctx, rest, flags, out)
 	case "up":
@@ -67,7 +72,7 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	case "server":
 		return serverCommand(rest, flags, out)
 	case "admin":
-		return adminCommand(ctx, rest, flags, out)
+		return adminCommand(ctx, rest, flags, out, deps.SSH)
 	case "secret":
 		return secretCommand(ctx, rest, flags, out)
 	case "backup":
@@ -75,7 +80,7 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	case "control-host":
 		return controlHostCommand(ctx, flags, out)
 	default:
-		return fmt.Errorf("unknown command %q. Run \"hardvoxel help\"", command)
+		return fmt.Errorf("unknown command %q. Run \"hardvoxel help\"", commandName)
 	}
 }
 

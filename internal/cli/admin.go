@@ -8,15 +8,15 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/petermichon/hardvoxel/internal/command"
 	"github.com/petermichon/hardvoxel/internal/config"
 )
 
-func adminCommand(ctx context.Context, args []string, flags Flags, out io.Writer) error {
+func adminCommand(ctx context.Context, args []string, flags Flags, out io.Writer, sshRunner command.SSHRunner) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: hardvoxel admin token|audit|volume")
 	}
@@ -91,12 +91,11 @@ func adminCommand(ctx context.Context, args []string, flags Flags, out io.Writer
 	}
 
 	if ssh != "" && !hasLocal {
-		args := append(strings.Fields(ssh), "hardvoxel")
-		args = append(args, remote...)
-		command := exec.CommandContext(ctx, "ssh", args...)
-		command.Stdout = out
-		command.Stderr = os.Stderr
-		if err := command.Run(); err != nil {
+		if sshRunner == nil {
+			sshRunner = command.SSH{}
+		}
+		remoteCommand := append([]string{"hardvoxel"}, remote...)
+		if err := sshRunner.Run(ctx, ssh, remoteCommand, out, os.Stderr); err != nil {
 			return fmt.Errorf("remote admin command failed: %w", err)
 		}
 		return nil

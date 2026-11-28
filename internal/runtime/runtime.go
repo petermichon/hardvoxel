@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/petermichon/hardvoxel/internal/command"
 )
 
 var (
@@ -208,14 +210,15 @@ type Interface interface {
 // CLI is a Docker or Podman CLI runtime.
 type CLI struct {
 	Command string
+	Runner  command.Runner
 }
 
 // New returns a CLI runtime from HARDVOXEL_DOCKER or docker.
-func New(command string) *CLI {
-	if command == "" {
-		command = "docker"
+func New(commandName string) *CLI {
+	if commandName == "" {
+		commandName = "docker"
 	}
-	return &CLI{Command: command}
+	return &CLI{Command: commandName, Runner: command.OS{}}
 }
 
 func (r *CLI) command(ctx context.Context, timeout time.Duration, args ...string) (string, string, error) {
@@ -226,11 +229,12 @@ func (r *CLI) command(ctx context.Context, timeout time.Duration, args ...string
 	}
 	defer cancel()
 
-	cmd := exec.CommandContext(runCtx, r.Command, args...)
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
+	runner := r.Runner
+	if runner == nil {
+		runner = command.OS{}
+	}
+	err := runner.Run(runCtx, r.Command, args, &stdout, &stderr)
 	if err == nil {
 		return stdout.String(), stderr.String(), nil
 	}
@@ -381,10 +385,61 @@ func (r *CLI) ImageDigest(ctx context.Context, image string) (string, error) {
 	if err := json.Unmarshal([]byte(stdout), &parsed); err != nil || len(parsed) == 0 {
 		return "", nil
 	}
-	if len(parsed[0].RepoDigests) > 0 {
-		return parsed[0].RepoDigests[0], nil
+	if digest := selectRepoDigest(image, parsed[0].RepoDigests); digest != "" {
+		return digest, nil
 	}
 	return parsed[0].ID, nil
+}
+
+// imageRepository returns the repository of an OCI image reference, normalized
+// with an explicit registry. Tags and digests are ignored.
+func imageRepository(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if index := strings.IndexByte(ref, '@'); index >= 0 {
+		ref = ref[:index]
+	}
+	slash := strings.LastIndexByte(ref, '/')
+	if colon := strings.LastIndexByte(ref, ':'); colon > slash {
+		ref = ref[:colon]
+	}
+	if ref == "" {
+		return ""
+	}
+
+	first, rest, hasSlash := strings.Cut(ref, "/")
+	if !hasSlash {
+		return "docker.io/library/" + ref
+	}
+	if !strings.ContainsAny(first, ".:") && first != "localhost" {
+		return "docker.io/" + ref
+	}
+	if first == "index.docker.io" {
+		first = "docker.io"
+	}
+	if first == "docker.io" && !strings.Contains(rest, "/") {
+		return "docker.io/library/" + rest
+	}
+	return first + "/" + rest
+}
+
+// selectRepoDigest returns the RepoDigest for the same repository as ref.
+// Docker and Podman can keep digests from other repositories on the same image,
+// so taking the first entry is not safe.
+func selectRepoDigest(ref string, digests []string) string {
+	repository := imageRepository(ref)
+	if repository == "" {
+		return ""
+	}
+	for _, digest := range digests {
+		name, _, ok := strings.Cut(digest, "@")
+		if !ok {
+			continue
+		}
+		if imageRepository(name) == repository {
+			return digest
+		}
+	}
+	return ""
 }
 
 func (r *CLI) Logs(ctx context.Context, id string, follow bool, tail int) (*exec.Cmd, error) {

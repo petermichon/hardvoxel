@@ -50,7 +50,7 @@
 - [x] Admin volume deletion, limited to volumes referenced by the project.
 - [x] Crash recovery removes failed containers and restarts the last successful deployment.
 - [x] Installer warns if full-disk encryption is not detected.
-- [ ] Remote `hardvoxel admin` over SSH verification.
+- [x] Remote `hardvoxel admin` over SSH verification against a real local sshd.
 - [x] Deployment snapshots and rollback: a new current deployment from an older snapshot with
       recorded image digests.
 - [x] Deployment retention and pruning: 10 deployments / 30 days.
@@ -59,6 +59,8 @@
 - [x] Tests: Go system tests, web tests, auth scopes, expiry, revocation, secret permissions, missing
       secrets, env fallback, rotation, rollback, installer checks, and a real Podman + Caddy
       integration script (`test/e2e.sh`).
+- [x] Local integration coverage for Docker, private registry auth (`test/registry.sh`), and SSH
+      admin (`test/ssh-admin.sh`).
 - [x] Update the site and docs to describe the daemon, HTTPS control plane, and embedded ingress.
 
 ## v1.x

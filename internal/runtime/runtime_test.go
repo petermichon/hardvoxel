@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"context"
+	"io"
 	"reflect"
 	"testing"
 )
@@ -72,5 +74,91 @@ func TestBuildCreateArgs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(args, expected) {
 		t.Fatalf("args = %#v", args)
+	}
+}
+
+type fakeRunner struct {
+	args   []string
+	stdout string
+	stderr string
+	err    error
+}
+
+func (f *fakeRunner) Run(ctx context.Context, name string, args []string, stdout, stderr io.Writer) error {
+	f.args = append([]string{name}, args...)
+	if f.stdout != "" && stdout != nil {
+		_, _ = io.WriteString(stdout, f.stdout)
+	}
+	if f.stderr != "" && stderr != nil {
+		_, _ = io.WriteString(stderr, f.stderr)
+	}
+	return f.err
+}
+
+func TestCLIUsesInjectedRunner(t *testing.T) {
+	runner := &fakeRunner{stdout: "container-id\n"}
+	client := &CLI{Command: "docker", Runner: runner}
+	id, err := client.Create(context.Background(), Container{
+		Name: "hv-test", Image: "nginx", Network: "hv-test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != "container-id" {
+		t.Fatalf("id = %q", id)
+	}
+	if runner.args[0] != "docker" || runner.args[1] != "create" || runner.args[2] != "--name" {
+		t.Fatalf("args = %#v", runner.args)
+	}
+}
+
+func TestImageRepository(t *testing.T) {
+	tests := map[string]string{
+		"nginx":                             "docker.io/library/nginx",
+		"nginx:1.27-alpine":                 "docker.io/library/nginx",
+		"library/nginx:1.27":                "docker.io/library/nginx",
+		"docker.io/nginx:1.27":              "docker.io/library/nginx",
+		"index.docker.io/library/nginx:1":   "docker.io/library/nginx",
+		"user/app:1":                        "docker.io/user/app",
+		"ghcr.io/user/app:1":                "ghcr.io/user/app",
+		"127.0.0.1:5000/user/app:1":         "127.0.0.1:5000/user/app",
+		"localhost:5000/user/app@sha256:aa": "localhost:5000/user/app",
+	}
+	for input, expected := range tests {
+		if got := imageRepository(input); got != expected {
+			t.Errorf("imageRepository(%q) = %q, want %q", input, got, expected)
+		}
+	}
+}
+
+func TestSelectRepoDigest(t *testing.T) {
+	digests := []string{
+		"127.0.0.1:5000/mirror/nginx@sha256:aaaa",
+		"docker.io/library/nginx@sha256:bbbb",
+	}
+	got := selectRepoDigest("nginx:1.27-alpine", digests)
+	if got != "docker.io/library/nginx@sha256:bbbb" {
+		t.Fatalf("digest = %q", got)
+	}
+	if got := selectRepoDigest("busybox:1.36", digests); got != "" {
+		t.Fatalf("unexpected digest = %q", got)
+	}
+}
+
+func TestImageDigestUsesMatchingRepository(t *testing.T) {
+	runner := &fakeRunner{stdout: `[{
+		"Id": "sha256:local",
+		"RepoDigests": [
+			"127.0.0.1:5000/mirror/nginx@sha256:aaaa",
+			"docker.io/library/nginx@sha256:bbbb"
+		]
+	}]`}
+	client := &CLI{Command: "docker", Runner: runner}
+	digest, err := client.ImageDigest(context.Background(), "nginx:1.27-alpine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest != "docker.io/library/nginx@sha256:bbbb" {
+		t.Fatalf("digest = %q", digest)
 	}
 }

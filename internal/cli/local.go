@@ -6,28 +6,31 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 
+	"github.com/petermichon/hardvoxel/internal/command"
 	"github.com/petermichon/hardvoxel/internal/config"
 )
 
-func runLocal(ctx context.Context, command string, args []string, flags Flags, out, errOut io.Writer) error {
+func runLocal(ctx context.Context, name string, args []string, flags Flags, out, errOut io.Writer, runner command.Runner) error {
 	cwd, _ := os.Getwd()
 	spec, err := config.Load(cwd, flags.Config, config.Options{})
 	if err != nil {
 		return err
 	}
-	switch command {
+	if runner == nil {
+		runner = command.OS{}
+	}
+	switch name {
 	case "up":
-		return localUp(ctx, spec, out, errOut)
+		return localUp(ctx, spec, out, errOut, runner)
 	case "down":
-		return localDown(ctx, spec, out)
+		return localDown(ctx, spec, out, runner)
 	case "status":
-		return localStatus(ctx, spec, out, errOut)
+		return localStatus(ctx, spec, out, errOut, runner)
 	case "logs":
-		return localLogs(ctx, spec, first(args), out, errOut)
+		return localLogs(ctx, spec, first(args), out, errOut, runner)
 	default:
 		return fmt.Errorf("--local supports up, down, status, and logs")
 	}
@@ -40,24 +43,24 @@ func runtimeCommand() string {
 	return "docker"
 }
 
-func localUp(ctx context.Context, spec config.Config, out, errOut io.Writer) error {
+func localUp(ctx context.Context, spec config.Config, out, errOut io.Writer, runner command.Runner) error {
 	names := make([]string, 0, len(spec.Services))
 	for name := range spec.Services {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 
-	command := runtimeCommand()
+	commandName := runtimeCommand()
 	for _, name := range names {
 		service := spec.Services[name]
 		fmt.Fprintf(out, "→ pulling %s\n", service.Image)
-		if err := runExternal(ctx, out, errOut, command, "pull", service.Image); err != nil {
+		if err := runExternal(ctx, runner, out, errOut, commandName, "pull", service.Image); err != nil {
 			return err
 		}
 
 		container := spec.Project + "-" + name
 		fmt.Fprintf(out, "→ starting %s\n", container)
-		_ = runExternal(ctx, io.Discard, io.Discard, command, "rm", "-f", container)
+		_ = runExternal(ctx, runner, io.Discard, io.Discard, commandName, "rm", "-f", container)
 
 		args := []string{
 			"run", "-d", "--name", container,
@@ -80,7 +83,7 @@ func localUp(ctx context.Context, spec config.Config, out, errOut io.Writer) err
 			args = append(args, "-v", volume)
 		}
 		args = append(args, service.Image)
-		if err := runExternal(ctx, out, errOut, command, args...); err != nil {
+		if err := runExternal(ctx, runner, out, errOut, commandName, args...); err != nil {
 			return err
 		}
 	}
@@ -88,9 +91,9 @@ func localUp(ctx context.Context, spec config.Config, out, errOut io.Writer) err
 	return nil
 }
 
-func localDown(ctx context.Context, spec config.Config, out io.Writer) error {
-	command := runtimeCommand()
-	data, err := commandOutput(ctx, command, "ps", "-aq", "--filter", "label=hardvoxel.project="+spec.Project)
+func localDown(ctx context.Context, spec config.Config, out io.Writer, runner command.Runner) error {
+	commandName := runtimeCommand()
+	data, err := commandOutput(ctx, runner, commandName, "ps", "-aq", "--filter", "label=hardvoxel.project="+spec.Project)
 	if err != nil {
 		return err
 	}
@@ -100,22 +103,22 @@ func localDown(ctx context.Context, spec config.Config, out io.Writer) error {
 		return nil
 	}
 	args := append([]string{"rm", "-f"}, ids...)
-	if err := runExternal(ctx, out, io.Discard, command, args...); err != nil {
+	if err := runExternal(ctx, runner, out, io.Discard, commandName, args...); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "removed %d container(s)\n", len(ids))
 	return nil
 }
 
-func localStatus(ctx context.Context, spec config.Config, out, errOut io.Writer) error {
-	return runExternal(ctx, out, errOut, runtimeCommand(),
+func localStatus(ctx context.Context, spec config.Config, out, errOut io.Writer, runner command.Runner) error {
+	return runExternal(ctx, runner, out, errOut, runtimeCommand(),
 		"ps", "-a",
 		"--filter", "label=hardvoxel.project="+spec.Project,
 		"--format", "table {{.Names}}\t{{.Status}}\t{{.Image}}",
 	)
 }
 
-func localLogs(ctx context.Context, spec config.Config, service string, out, errOut io.Writer) error {
+func localLogs(ctx context.Context, spec config.Config, service string, out, errOut io.Writer, runner command.Runner) error {
 	if service == "" {
 		names := make([]string, 0, len(spec.Services))
 		for name := range spec.Services {
@@ -132,22 +135,22 @@ func localLogs(ctx context.Context, spec config.Config, service string, out, err
 		sort.Strings(names)
 		return fmt.Errorf("unknown service %q; available: %s", service, strings.Join(names, ", "))
 	}
-	return runExternal(ctx, out, errOut, runtimeCommand(), "logs", "-f", spec.Project+"-"+service)
+	return runExternal(ctx, runner, out, errOut, runtimeCommand(), "logs", "-f", spec.Project+"-"+service)
 }
 
-func runExternal(ctx context.Context, out, errOut io.Writer, name string, args ...string) error {
-	command := exec.CommandContext(ctx, name, args...)
-	command.Stdout = out
-	command.Stderr = errOut
-	return command.Run()
+func runExternal(ctx context.Context, runner command.Runner, out, errOut io.Writer, name string, args ...string) error {
+	if runner == nil {
+		runner = command.OS{}
+	}
+	return runner.Run(ctx, name, args, out, errOut)
 }
 
-func commandOutput(ctx context.Context, name string, args ...string) (string, error) {
-	command := exec.CommandContext(ctx, name, args...)
+func commandOutput(ctx context.Context, runner command.Runner, name string, args ...string) (string, error) {
+	if runner == nil {
+		runner = command.OS{}
+	}
 	var stdout, stderr bytes.Buffer
-	command.Stdout = &stdout
-	command.Stderr = &stderr
-	if err := command.Run(); err != nil {
+	if err := runner.Run(ctx, name, args, &stdout, &stderr); err != nil {
 		message := strings.TrimSpace(stderr.String())
 		if message == "" {
 			message = err.Error()
