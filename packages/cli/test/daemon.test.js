@@ -24,6 +24,15 @@ let deployCalls;
 let reconcileCalls;
 let stopCalls;
 let downCalls;
+let removedVolumes;
+
+function fakeRuntime() {
+  return {
+    async removeVolume(name) {
+      removedVolumes.push(name);
+    },
+  };
+}
 
 function fakeDeployer() {
   return {
@@ -96,6 +105,7 @@ beforeEach(async () => {
   reconcileCalls = 0;
   stopCalls = [];
   downCalls = [];
+  removedVolumes = [];
   daemon = await createDaemon({
     statePath: join(dir, "state.db"),
     adminSocket: join(dir, "admin.sock"),
@@ -104,6 +114,7 @@ beforeEach(async () => {
     apiHost: "127.0.0.1",
     apiPort: 0,
     deployer: fakeDeployer(),
+    runtime: fakeRuntime(),
   });
   await daemon.start();
 });
@@ -428,6 +439,41 @@ describe("daemon skeleton", () => {
       "/v1/admin/secrets/my-app",
     );
     expect(after.body.secrets).toEqual([]);
+  });
+
+  test("deletes a referenced volume over the admin socket", async () => {
+    const token = await createToken();
+    await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
+      token,
+      body: {
+        ...spec,
+        services: {
+          web: { ...spec.services.web, volumes: ["data:/data"] },
+        },
+      },
+    });
+
+    const removed = await unixRequest(
+      daemon.adminSocket,
+      "DELETE",
+      "/v1/admin/projects/my-app/volumes/data",
+    );
+    expect(removed.status).toBe(200);
+    expect(removedVolumes).toEqual(["data"]);
+
+    const rejected = await unixRequest(
+      daemon.adminSocket,
+      "DELETE",
+      "/v1/admin/projects/my-app/volumes/other",
+    );
+    expect(rejected.status).toBe(409);
+
+    const audit = await unixRequest(daemon.adminSocket, "GET", "/v1/admin/audit");
+    expect(
+      audit.body.events.some(
+        (event) => event.action === "volume.remove" && event.target === "my-app/data",
+      ),
+    ).toBe(true);
   });
 
   test("keeps the applied spec across a restart", async () => {

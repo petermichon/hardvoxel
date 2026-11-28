@@ -261,7 +261,7 @@ variables, such as Postgres, can consume it directly.
 At deploy time the daemon:
 
 1. reads the master secret;
-2. creates a per-container copy under `/var/lib/hardvoxel/run/<container>/<name>`;
+2. creates a per-container copy under `/var/lib/hardvoxel/run/secrets/<container>/<name>`;
 3. sets mode `0400` and ownership to the service's `uid`/`gid` (default `0:0`);
 4. mounts the copy read-only at `/run/secrets/<name>`;
 5. removes the copy with the container.
@@ -275,7 +275,7 @@ This lets a non-root container read its own secret without exposing the master f
 
 - Local admin over SSH only: `hardvoxel secret set/list/rm`.
 - `set` prompts with hidden input; there is no `--value` flag. Automation uses stdin.
-- `list` shows names, timestamps, and usage, never values.
+- `list` shows names and modification times, never values.
 - A missing secret fails the deploy before the old version is touched.
 - Secret names may appear in audit logs; values never do.
 

@@ -109,6 +109,24 @@ describe("createRuntime", () => {
     expect(calls).toEqual([["pull", "nginx:1.27-alpine"]]);
   });
 
+  test("gives pulls a long timeout and maps a killed command to timeout", async () => {
+    let received;
+    const runtime = createRuntime({
+      execFileImpl: (_command, _args, options, callback) => {
+        received = options;
+        const error = new Error("Command failed");
+        error.killed = true;
+        error.signal = "SIGKILL";
+        callback(error, "", "");
+      },
+    });
+
+    await expect(runtime.pull("nginx:1.27-alpine")).rejects.toMatchObject({
+      code: "timeout",
+    });
+    expect(received.timeout).toBe(15 * 60_000);
+  });
+
   test("stops a container with a drain timeout", async () => {
     const calls = [];
     const runtime = createRuntime({
@@ -144,6 +162,32 @@ describe("createRuntime", () => {
       ["network", "inspect", "hv-my-app"],
       ["network", "create", "--label", "hardvoxel.project=my-app", "hv-my-app"],
     ]);
+  });
+
+  test("removes a volume", async () => {
+    const calls = [];
+    const runtime = createRuntime({
+      execFileImpl: fakeExec((args) => {
+        calls.push(args);
+        return { stdout: "" };
+      }),
+    });
+
+    await runtime.removeVolume("data");
+    expect(calls).toEqual([["volume", "rm", "data"]]);
+  });
+
+  test("maps a missing volume to not_found", async () => {
+    const runtime = createRuntime({
+      execFileImpl: fakeExec(() => {
+        const error = new Error("Command failed");
+        error.code = 1;
+        error.stderr = "Error: no such volume: data";
+        throw error;
+      }),
+    });
+
+    await expect(runtime.removeVolume("data")).rejects.toMatchObject({ code: "not_found" });
   });
 
   test("creates a network after a Podman not-found error", async () => {

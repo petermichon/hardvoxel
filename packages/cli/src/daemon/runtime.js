@@ -89,8 +89,9 @@ function toRuntimeError(command, args, error, stderr) {
 
   let code = "failed";
   if (error?.code === "ENOENT") code = "unavailable";
+  else if (error?.killed || error?.signal === "SIGKILL") code = "timeout";
   else if (
-    /no such (container|network|image|object)|unable to find (container|network|image)|(container|network|image).*not found/.test(
+    /no such (container|network|image|volume|object)|unable to find (container|network|image|volume)|(container|network|image|volume).*not found/.test(
       lower,
     )
   ) {
@@ -112,12 +113,17 @@ export function createRuntime(options = {}) {
   const command = options.command ?? process.env.HARDVOXEL_DOCKER ?? "docker";
   const execFileImpl = options.execFileImpl ?? execFile;
 
-  function run(args) {
+  function run(args, { timeoutMs = 60_000 } = {}) {
     return new Promise((resolve, reject) => {
       execFileImpl(
         command,
         args,
-        { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+        {
+          encoding: "utf8",
+          maxBuffer: 16 * 1024 * 1024,
+          timeout: timeoutMs,
+          killSignal: "SIGKILL",
+        },
         (error, stdout, stderr) => {
           if (error) {
             reject(toRuntimeError(command, args, error, stderr));
@@ -130,7 +136,7 @@ export function createRuntime(options = {}) {
   }
 
   async function pull(image) {
-    await run(["pull", image]);
+    await run(["pull", image], { timeoutMs: 15 * 60_000 });
   }
 
   async function ensureNetwork(project) {
@@ -150,6 +156,10 @@ export function createRuntime(options = {}) {
     } catch (error) {
       if (!(error instanceof RuntimeError) || error.code !== "not_found") throw error;
     }
+  }
+
+  async function removeVolume(name) {
+    await run(["volume", "rm", name]);
   }
 
   async function create(container) {
@@ -229,6 +239,7 @@ export function createRuntime(options = {}) {
     pull,
     ensureNetwork,
     removeNetwork,
+    removeVolume,
     create,
     start,
     stop,

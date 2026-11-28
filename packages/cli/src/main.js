@@ -30,6 +30,7 @@ Usage:
   hardvoxel deployments [project] [--server <name>] [--json]
   hardvoxel logs <service> [--project <name>] [--no-follow] [--server <name>]
   hardvoxel down [project] [--server <name>] [--json]
+  hardvoxel stop [project] [--server <name>] [--json]
   hardvoxel rollback <deployment-id> [--project <name>] [--server <name>] [--json]
   hardvoxel server list
   hardvoxel admin token create --name <name> [--scopes deploy,read] [--no-expiry]
@@ -37,6 +38,7 @@ Usage:
   hardvoxel admin token list
   hardvoxel admin token revoke <id>
   hardvoxel admin audit [--limit 100]
+  hardvoxel admin volume rm <name> --project <name> --yes
   hardvoxel secret set <name> [--project <name>]
   hardvoxel secret list [--project <name>]
   hardvoxel secret rm <name> [--project <name>]
@@ -97,6 +99,7 @@ function printToken(result, verb) {
   console.log(`Scopes: ${result.scopes.join(", ")}`);
   console.log(`Expires: ${result.expires_at ?? "never"}`);
   console.log("Store it now; it is shown once.");
+  if (!result.expires_at) console.warn("warning: this token does not expire");
 }
 
 export function parseArgs(argv) {
@@ -114,6 +117,7 @@ export function parseArgs(argv) {
     noExpiry: false,
     limit: 100,
     tokenStdin: false,
+    yes: false,
     adminSocket: DEFAULT_ADMIN_SOCKET,
     help: false,
     version: false,
@@ -147,6 +151,7 @@ export function parseArgs(argv) {
     else if (arg === "--limit") flags.limit = parseLimit(needValue(argv, ++index, arg));
     else if (arg.startsWith("--limit=")) flags.limit = parseLimit(arg.slice("--limit=".length));
     else if (arg === "--token-stdin") flags.tokenStdin = true;
+    else if (arg === "--yes" || arg === "-y") flags.yes = true;
     else if (arg === "--admin-socket") flags.adminSocket = needValue(argv, ++index, arg);
     else if (arg.startsWith("--admin-socket=")) flags.adminSocket = arg.slice("--admin-socket=".length);
     else if (arg.startsWith("-")) throw new Error(`unknown option "${arg}". Run "hardvoxel help".`);
@@ -343,7 +348,20 @@ async function down(project, flags) {
   });
 
   if (flags.json) console.log(JSON.stringify(result, null, 2));
-  else console.log(`Removed ${name}`);
+  else console.log(`Stopped ${name} and removed its containers`);
+}
+
+async function stop(project, flags) {
+  const name = loadProject(flags, project);
+  const server = resolveServer(readCliConfig(), flags.server);
+  const result = await apiRequest(
+    server,
+    `/v1/projects/${encodeURIComponent(name)}/stop`,
+    { method: "POST" },
+  );
+
+  if (flags.json) console.log(JSON.stringify(result, null, 2));
+  else console.log(`Stopped ${name}`);
 }
 
 async function rollback(deploymentId, flags) {
@@ -488,6 +506,52 @@ async function admin(args, flags) {
         `${event.created_at}  ${(event.actor ?? "-").padEnd(12)} ${event.action.padEnd(22)} ${event.target ?? "-"}`,
       );
     }
+    return;
+  }
+
+  if (section === "volume") {
+    if (action !== "rm") throw new Error("usage: hardvoxel admin volume rm <name>");
+    const name = rest[0];
+    if (!name) throw new Error("usage: hardvoxel admin volume rm <name> --project <name> --yes");
+    if (!flags.project) throw new Error("--project is required");
+    if (!flags.yes) throw new Error("--yes is required to delete a volume");
+
+    if (ssh && !hasLocalSocket) {
+      const remote = [
+        "admin",
+        "volume",
+        "rm",
+        name,
+        "--project",
+        flags.project,
+        "--yes",
+      ];
+      if (flags.json) remote.push("--json");
+
+      const result = spawnSync("ssh", [ssh, "hardvoxel", ...remote], { stdio: "inherit" });
+      if (result.error) throw new Error(`could not run ssh: ${result.error.message}`);
+      if (result.status !== 0) {
+        throw new Error(`remote admin command failed with exit code ${result.status}`);
+      }
+      return;
+    }
+
+    if (!hasLocalSocket) {
+      throw new Error(
+        `admin commands need the local admin socket at ${flags.adminSocket} or --ssh <target>`,
+      );
+    }
+
+    const result = await adminRequest(
+      flags.adminSocket,
+      "DELETE",
+      `/v1/admin/projects/${encodeURIComponent(flags.project)}/volumes/${encodeURIComponent(name)}`,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    console.log(`Deleted volume ${name} from ${flags.project}`);
     return;
   }
 
@@ -725,6 +789,9 @@ export async function main(argv) {
       return;
     case "down":
       await down(rest[0], flags);
+      return;
+    case "stop":
+      await stop(rest[0], flags);
       return;
     case "rollback":
       await rollback(rest[0], flags);

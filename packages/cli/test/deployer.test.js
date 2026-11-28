@@ -353,6 +353,75 @@ describe("deployer", () => {
     expect(create.mounts[0].source.endsWith("db_password")).toBe(true);
   });
 
+  test("recovers failed containers and restarts the last successful deployment", async () => {
+    const succeeded = state.applyProject("my-app", spec);
+    state.updateDeployment(succeeded.id, "succeeded");
+    const failed = state.applyProject("my-app", spec);
+    state.updateDeployment(failed.id, "failed", "interrupted");
+
+    const runtime = fakeRuntime({
+      containers: [
+        {
+          Id: "old-id",
+          Name: "/hv-my-app-web-old",
+          State: { Running: false },
+          Config: {
+            Labels: {
+              "hardvoxel.service": "web",
+              "hardvoxel.deployment": succeeded.id,
+            },
+          },
+        },
+        {
+          Id: "bad-id",
+          Name: "/hv-my-app-web-bad",
+          State: { Running: true },
+          Config: {
+            Labels: {
+              "hardvoxel.service": "web",
+              "hardvoxel.deployment": failed.id,
+            },
+          },
+        },
+      ],
+    });
+    const deployer = makeDeployer(runtime, null);
+
+    await deployer.recover();
+
+    expect(runtime.events).toContainEqual(["stop", "bad-id"]);
+    expect(runtime.events).toContainEqual(["remove", "bad-id"]);
+    expect(runtime.events).toContainEqual(["start", "old-id"]);
+    expect(runtime.events).not.toContainEqual(["remove", "old-id"]);
+  });
+
+  test("does not restart a project that was explicitly stopped", async () => {
+    const succeeded = state.applyProject("my-app", spec);
+    state.updateDeployment(succeeded.id, "succeeded");
+    state.markProjectStopped("my-app");
+
+    const runtime = fakeRuntime({
+      containers: [
+        {
+          Id: "old-id",
+          Name: "/hv-my-app-web-old",
+          State: { Running: false },
+          Config: {
+            Labels: {
+              "hardvoxel.service": "web",
+              "hardvoxel.deployment": succeeded.id,
+            },
+          },
+        },
+      ],
+    });
+    const deployer = makeDeployer(runtime, null);
+
+    await deployer.recover();
+
+    expect(runtime.events).not.toContainEqual(["start", "old-id"]);
+  });
+
   test("stops a project and clears its routes", async () => {
     const container = {
       Id: "old-id",

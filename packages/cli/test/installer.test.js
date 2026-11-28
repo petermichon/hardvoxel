@@ -63,6 +63,7 @@ APP_DIR="$INSTALL_ROOT/app"
 SOURCE_DIR="$2/source"
 TMP="$2/tmp"
 RELEASE_VERSION="1.2.3"
+SOURCE_REF="local"
 UPGRADE=1
 
 mkdir -p "$SOURCE_DIR/packages/cli/bin" "$SOURCE_DIR/packages/cli/src" "$TMP"

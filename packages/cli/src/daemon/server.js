@@ -91,7 +91,14 @@ export async function createDaemon(options = {}) {
       logger: options.logger,
     });
 
+  const serverOptions = {
+    requestTimeout: 30_000,
+    headersTimeout: 10_000,
+    keepAliveTimeout: 5_000,
+  };
+
   const apiServer = createServer(
+    serverOptions,
     createHandler({
       state,
       version,
@@ -103,6 +110,7 @@ export async function createDaemon(options = {}) {
     }),
   );
   const adminServer = createServer(
+    serverOptions,
     createHandler({
       state,
       version,
@@ -120,6 +128,14 @@ export async function createDaemon(options = {}) {
   async function start() {
     try {
       state.markInterruptedDeployments();
+      if (typeof deployer.recover === "function") {
+        try {
+          await deployer.recover();
+        } catch (error) {
+          console.warn(`hardvoxel-daemon: deployment recovery failed: ${error.message}`);
+        }
+      }
+
       try {
         state.pruneAudit();
       } catch (error) {

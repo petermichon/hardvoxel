@@ -30,6 +30,7 @@ UPGRADE_BINARIES=0
 RUNTIME_EXPLICIT=0
 RELEASE_DIR=""
 RELEASE_VERSION=""
+SOURCE_REF=""
 PREVIOUS_RELEASE=""
 BACKUP_DIR=""
 TMP=""
@@ -354,10 +355,15 @@ fetch_source() {
   local source
   if [[ -f "${SCRIPT_DIR}/packages/cli/bin/hardvoxel.js" ]]; then
     source="$SCRIPT_DIR"
+    SOURCE_REF="local"
+    if [[ -n "${HARDVOXEL_REF:-}" ]]; then
+      warn "HARDVOXEL_REF is ignored when running from a checkout"
+    fi
     log "Using Hardvoxel from ${source}"
   else
     local ref="${HARDVOXEL_REF:-main}"
     [[ "$ref" =~ ^[A-Za-z0-9._/-]+$ ]] || die "HARDVOXEL_REF contains invalid characters"
+    SOURCE_REF="$ref"
     log "Downloading Hardvoxel (${ref})"
     local archive="${TMP}/hardvoxel.tar.gz"
     download "https://github.com/petermichon/hardvoxel/archive/${ref}.tar.gz" "$archive"
@@ -386,8 +392,8 @@ sanitize_release_name() {
 
 install_release() {
   local base
-  if [[ -n "${HARDVOXEL_REF:-}" ]]; then
-    base="$(sanitize_release_name "$HARDVOXEL_REF")"
+  if [[ "$SOURCE_REF" != "local" ]]; then
+    base="$(sanitize_release_name "$SOURCE_REF")"
   else
     base="$(sanitize_release_name "$RELEASE_VERSION")"
   fi
@@ -409,7 +415,7 @@ install_release() {
   fi
 
   printf '{"version":"%s","ref":"%s","installed_at":"%s"}\n' \
-    "$RELEASE_VERSION" "${HARDVOXEL_REF:-local}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    "$RELEASE_VERSION" "$SOURCE_REF" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     >"${RELEASE_DIR}/release.json"
   chmod 0644 "${RELEASE_DIR}/release.json"
 }

@@ -133,6 +133,7 @@ node packages/cli/bin/hardvoxel.js logs web
 node packages/cli/bin/hardvoxel.js secret set db_password
 node packages/cli/bin/hardvoxel.js secret list
 node packages/cli/bin/hardvoxel.js rollback <deployment-id>
+node packages/cli/bin/hardvoxel.js stop
 node packages/cli/bin/hardvoxel.js down
 ```
 
@@ -154,6 +155,7 @@ bun run check        # site typecheck
 bun run lint
 bun run build
 bun run format:check
+packages/cli/test/e2e.sh   # real Podman/Docker + Caddy smoke test
 ```
 
 ## Layout

@@ -444,6 +444,48 @@ export function createDeployer(options) {
     await reconcileRoutes();
   }
 
+  async function recover() {
+    for (const record of state.listProjects()) {
+      const containers = await runtime.listContainers(record.project);
+
+      for (const container of containers) {
+        const deploymentId = container.Config?.Labels?.["hardvoxel.deployment"];
+        if (!deploymentId) continue;
+
+        const deployment = state.getDeployment(deploymentId);
+        if (!deployment || deployment.status !== "failed") continue;
+
+        try {
+          if (container.State?.Running !== false) {
+            await runtime.stop(container.Id);
+          }
+          await runtime.remove(container.Id);
+          cleanupSecretCopies(secretRunRoot, stripContainerName(container.Name));
+          logger.warn(
+            `removed container ${stripContainerName(container.Name)} from a failed deployment`,
+          );
+        } catch (error) {
+          logger.warn(`could not remove failed container ${container.Id}: ${error.message}`);
+        }
+      }
+
+      if (record.stopped_at) continue;
+      const latest = state.latestSucceededDeployment(record.project);
+      if (!latest) continue;
+
+      for (const container of containers) {
+        if (container.Config?.Labels?.["hardvoxel.deployment"] !== latest.id) continue;
+        if (container.State?.Running !== false) continue;
+
+        try {
+          await runtime.start(container.Id);
+        } catch (error) {
+          logger.warn(`could not restart container ${container.Id}: ${error.message}`);
+        }
+      }
+    }
+  }
+
   async function stop(project) {
     return enqueue(project, async () => {
       const containers = await runtime.listContainers(project);
@@ -497,5 +539,5 @@ export function createDeployer(options) {
     return Promise.race([pending, timeout]);
   }
 
-  return { deploy, reconcile, stop, down, drain };
+  return { deploy, reconcile, stop, down, drain, recover };
 }

@@ -81,19 +81,26 @@ function migrate(db) {
     );
   }
 
-  if (current < 2) {
-    if (!hasColumn(db, "deployments", "image_digests_json")) {
-      db.exec("ALTER TABLE deployments ADD COLUMN image_digests_json TEXT");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (current < 2) {
+      if (!hasColumn(db, "deployments", "image_digests_json")) {
+        db.exec("ALTER TABLE deployments ADD COLUMN image_digests_json TEXT");
+      }
+      if (!hasColumn(db, "projects", "stopped_at")) {
+        db.exec("ALTER TABLE projects ADD COLUMN stopped_at TEXT");
+      }
     }
-    if (!hasColumn(db, "projects", "stopped_at")) {
-      db.exec("ALTER TABLE projects ADD COLUMN stopped_at TEXT");
-    }
-  }
 
-  db.prepare(
-    `INSERT INTO meta (key, value) VALUES ('schema_version', ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-  ).run(String(SCHEMA_VERSION));
+    db.prepare(
+      `INSERT INTO meta (key, value) VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(String(SCHEMA_VERSION));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export class StateStore {
@@ -244,7 +251,8 @@ export class StateStore {
     return this.db
       .prepare(
         `SELECT id, project, image_digests_json, status, created_at, finished_at, error
-         FROM deployments WHERE project = ? ORDER BY created_at DESC`,
+         FROM deployments WHERE project = ?
+         ORDER BY created_at DESC, rowid DESC`,
       )
       .all(project)
       .map((row) => ({

@@ -144,7 +144,7 @@ function decodePart(value) {
   }
 }
 
-async function handleAdmin(req, res, parts, state, secretStore) {
+async function handleAdmin(req, res, parts, state, secretStore, runtime) {
   if (req.method === "POST" && parts.join("/") === "v1/admin/tokens") {
     const body = await readJson(req);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -322,6 +322,52 @@ async function handleAdmin(req, res, parts, state, secretStore) {
       target: `${project}/${name}`,
     });
     return sendJson(res, 200, { removed: true });
+  }
+
+  if (
+    req.method === "DELETE" &&
+    parts.length === 6 &&
+    parts[0] === "v1" &&
+    parts[1] === "admin" &&
+    parts[2] === "projects" &&
+    parts[4] === "volumes"
+  ) {
+    const project = decodePart(parts[3]);
+    const name = decodePart(parts[5]);
+    if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name)) {
+      throw new HttpError(400, "invalid volume name");
+    }
+
+    const record = state.getProject(project);
+    if (!record) throw new HttpError(404, "project not found");
+
+    const specs = [record.spec, state.latestSucceededDeployment(project)?.spec].filter(Boolean);
+    const referenced = new Set();
+    for (const spec of specs) {
+      for (const service of Object.values(spec.services ?? {})) {
+        for (const volume of service.volumes ?? []) {
+          referenced.add(volume.split(":")[0]);
+        }
+      }
+    }
+
+    if (!referenced.has(name)) {
+      throw new HttpError(409, "volume is not referenced by this project");
+    }
+    if (!runtime || typeof runtime.removeVolume !== "function") {
+      throw new HttpError(500, "runtime is not configured");
+    }
+
+    try {
+      await runtime.removeVolume(name);
+    } catch (error) {
+      if (error?.code === "not_found") throw new HttpError(404, "volume not found");
+      if (error?.code === "conflict") throw new HttpError(409, "volume is still in use");
+      throw error;
+    }
+
+    audit(state, { actor: "local-admin", action: "volume.remove", target: `${project}/${name}` });
+    return sendJson(res, 200, { project, name, removed: true });
   }
 
   throw new HttpError(404, "not found");
@@ -612,7 +658,7 @@ export function createHandler({
         return sendJson(res, 200, { status: "ok", version });
       }
 
-      if (admin) return await handleAdmin(req, res, parts, state, secretStore);
+      if (admin) return await handleAdmin(req, res, parts, state, secretStore, runtime);
       return await handleApi(req, res, parts, state, deployer, runtime, limiter, controlHost);
     } catch (error) {
       if (error instanceof HttpError) {
