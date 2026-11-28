@@ -60,6 +60,14 @@ describe("parseConfig", () => {
     expect(() => parseConfig(JSON.stringify(config))).toThrow(/too long combined/);
   });
 
+  test("rejects an image that looks like a command flag", () => {
+    const config = {
+      project: "my-app",
+      services: { web: { image: "--privileged" } },
+    };
+    expect(() => parseConfig(JSON.stringify(config))).toThrow(/OCI image reference/);
+  });
+
   test("accepts an explicit host address on a published port", () => {
     const config = {
       project: "my-app",

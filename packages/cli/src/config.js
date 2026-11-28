@@ -257,6 +257,9 @@ function parseService(raw, source, name, options = {}) {
   if (typeof raw.image !== "string" || raw.image.trim() === "") {
     fail(source, `${label}.image is required`);
   }
+  if (raw.image !== raw.image.trim() || /\s/.test(raw.image) || raw.image.startsWith("-")) {
+    fail(source, `${label}.image must be an OCI image reference without spaces`);
+  }
 
   const ports = parsePorts(raw.ports, source, `${label}.ports`);
   const domain = parseDomain(raw.domain, source, `${label}.domain`);

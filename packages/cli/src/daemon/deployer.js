@@ -7,6 +7,7 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
+import { request } from "node:http";
 import { join } from "node:path";
 
 import { containerName, networkAlias, networkName } from "./runtime.js";
@@ -112,6 +113,35 @@ function newestByService(containers) {
   return result;
 }
 
+function probeHealth(url, { host = null, timeoutMs = 3_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const hostname =
+      parsed.hostname.startsWith("[") && parsed.hostname.endsWith("]")
+        ? parsed.hostname.slice(1, -1)
+        : parsed.hostname;
+
+    const req = request(
+      {
+        host: hostname,
+        port: parsed.port,
+        path: `${parsed.pathname}${parsed.search}`,
+        method: "GET",
+        headers: host ? { host } : {},
+        timeout: timeoutMs,
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      },
+    );
+
+    req.on("timeout", () => req.destroy(new Error("health check timed out")));
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 export async function waitForHealth({ runtime, id, service, network }) {
   const info = await runtime.inspect(id);
   const health = service.healthcheck;
@@ -138,9 +168,12 @@ export async function waitForHealth({ runtime, id, service, network }) {
         const target = hostPort ? `127.0.0.1:${hostPort}` : `${host}:${port}`;
         const url = `http://${target}${health.path}`;
         try {
-          const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-          if (response.status >= 200 && response.status < 400) return;
-          lastError = new Error(`health check returned ${response.status}`);
+          const status = await probeHealth(url, {
+            host: service.domain ?? null,
+            timeoutMs,
+          });
+          if (status >= 200 && status < 400) return;
+          lastError = new Error(`health check returned ${status}`);
         } catch (error) {
           lastError = error;
         }

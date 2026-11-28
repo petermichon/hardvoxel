@@ -826,7 +826,7 @@ uninstall_hardvoxel() {
 
   rm -f "${SYSTEMD_DIR}/hardvoxel-daemon.service" "${SYSTEMD_DIR}/hardvoxel-caddy.service"
   systemctl daemon-reload
-  rm -f /usr/local/bin/hardvoxel /usr/local/bin/hardvoxel-daemon
+  rm -f /usr/local/bin/hardvoxel /usr/local/bin/hardvoxel-daemon /usr/local/bin/caddy.previous
   rm -rf "$INSTALL_ROOT" /run/hardvoxel /run/hardvoxel-caddy
 
   if [[ $PURGE -eq 1 ]]; then
