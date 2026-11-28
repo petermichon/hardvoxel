@@ -181,10 +181,19 @@ export function createDeployer(options) {
     secretRoot = "/var/lib/hardvoxel/secrets",
     secretRunRoot = "/var/lib/hardvoxel/run/secrets",
     healthCheck = waitForHealth,
+    deploymentRetention = { keep: 10, maxAgeDays: 30 },
     logger = console,
   } = options;
 
   if (!state || !runtime) throw new Error("state and runtime are required");
+
+  function pruneDeployments(project) {
+    try {
+      state.pruneDeployments(project, deploymentRetention);
+    } catch (error) {
+      logger.warn(`could not prune deployments for ${project}: ${error.message}`);
+    }
+  }
 
   const queues = new Map();
 
@@ -308,6 +317,18 @@ export function createDeployer(options) {
 
         for (const old of existing) {
           if (prepared.some((item) => item.id === old.Id)) continue;
+
+          if (old.State?.Running !== false) {
+            try {
+              await runtime.stop(old.Id);
+            } catch (error) {
+              logger.warn(
+                `could not stop old container ${old.Id}; leaving it running: ${error.message}`,
+              );
+              continue;
+            }
+          }
+
           try {
             await runtime.remove(old.Id);
             cleanupSecretCopies(secretRunRoot, stripContainerName(old.Name));
@@ -322,6 +343,7 @@ export function createDeployer(options) {
         } catch (error) {
           logger.warn(`could not clear stopped state for ${project}: ${error.message}`);
         }
+        pruneDeployments(project);
       } catch (error) {
         for (const item of prepared) {
           try {
@@ -342,6 +364,7 @@ export function createDeployer(options) {
         }
 
         state.updateDeployment(deploymentId, "failed", error.message);
+        pruneDeployments(project);
         throw error;
       }
     });
@@ -395,6 +418,14 @@ export function createDeployer(options) {
     return enqueue(project, async () => {
       const containers = await runtime.listContainers(project);
       for (const container of containers) {
+        if (container.State?.Running !== false) {
+          try {
+            await runtime.stop(container.Id);
+          } catch (error) {
+            logger.warn(`could not stop container ${container.Id}: ${error.message}`);
+          }
+        }
+
         await runtime.remove(container.Id);
         cleanupSecretCopies(secretRunRoot, stripContainerName(container.Name));
       }

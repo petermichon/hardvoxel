@@ -10,9 +10,10 @@ export function readStdin() {
   });
 }
 
-export async function promptHidden(label) {
+export async function promptHidden(label, { trim = true } = {}) {
   if (!process.stdin.isTTY) {
     const data = await readStdin();
+    if (!trim) return data.replace(/\r?\n$/, "");
     return data.split(/\r?\n/)[0].trim();
   }
 
@@ -37,7 +38,7 @@ export async function promptHidden(label) {
         if (char === "\r" || char === "\n") {
           cleanup();
           process.stdout.write("\n");
-          resolve(value);
+          resolve(trim ? value.trim() : value);
           return;
         }
         if (char === "\u0003") {

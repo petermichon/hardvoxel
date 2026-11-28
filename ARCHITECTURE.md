@@ -66,7 +66,7 @@ daemon
 - Keeps `up`, `down`, `status`, and `logs`, and adds `rollback`.
 - The alpha direct-to-Docker path remains available with `--local`.
 - The HTTPS CLI implements `login`, `up`, `status`, `deployments`, `logs`, `down`, `rollback`,
-  `server`, and local admin token commands.
+  `secret`, `server`, and local admin commands.
 
 ### Daemon
 
@@ -372,8 +372,8 @@ Stateless services use rolling replacement: the new container must be healthy be
 switches and the old container is removed. Services with volumes default to `recreate`: the old
 container is stopped first and restarted if the new one fails.
 
-V1 switches Caddy routes atomically and then removes the old container. Graceful request draining
-is still pending.
+V1 switches Caddy routes atomically, stops the old container with a 10-second drain timeout, then
+removes it. In-flight requests finish before removal.
 
 ## Process model
 

@@ -20,26 +20,29 @@ local daemon and an embedded Caddy ingress.
 
 - [ ] Daemon behind Caddy with an HTTPS API, a local admin socket, and SQLite state.
 - [x] Bearer-token creation, hashing, `deploy`/`read` scopes, expiry, revocation, and auth.
-- [ ] Token rotation, rate limiting, and an audit log.
+- [x] Rate limiting and audit log.
+- [ ] Token rotation and expiry warnings.
 - [x] Token management over the local admin socket.
 - [x] Caddy ingress adapter for app routes.
 - [x] Caddy supervisor, bootstrap config, Unix-socket admin, and static control-plane route.
 - [x] Boot-time route reconciliation from running containers.
 - [x] Periodic route reconciliation for out-of-band restarts.
 - [ ] Verify TLS issuance for the control plane and app hosts on a real domain.
-- [ ] Request draining before old container removal.
 - [ ] Verify the route after activation.
+- [x] Request draining before old container removal.
 - [x] Runtime adapter for Docker and Podman.
-- [ ] Project-scoped secret files with metadata, values kept out of the spec and SQLite.
+- [x] Project-scoped secret files with values kept out of the spec and SQLite.
 - [x] Read-only secret mounts with per-container UID/GID; explicit environment fallback.
-- [ ] `hardvoxel secret set/list/rm` over SSH admin.
+- [x] `hardvoxel secret set/list/rm` over SSH admin.
 - [x] Secret validation before deploy.
+- [x] Published ports default to `127.0.0.1`.
 - [x] Health-gated rolling and recreate deploys.
 - [x] CLI over HTTPS: `login`, `up`, `status`, `deployments`, `logs`, `down`, `rollback`, `server`,
       and local admin tokens.
 - [ ] Remote admin over SSH verification.
 - [x] Deployment snapshots and rollback.
-- [ ] Deployment retention and pruning.
+- [x] Deployment retention and pruning.
+- [x] Published ports default to loopback.
 - [x] Installer script: pinned Node/Caddy, systemd units, Caddy bootstrap, and service checks.
 - [ ] Fresh-server installer verification with real DNS and TLS.
 - [ ] Migration from the alpha `hardvoxel.json` workflow.

@@ -19,25 +19,25 @@
 - [x] Installer: pinned Node/Caddy, checksums, users/dirs, systemd units, Caddy bootstrap, health checks.
 - [x] Caddy end-to-end routing test: control plane and app host on local high ports.
 - [x] Down, stop, and rollback: container/network removal, stopped state, snapshot rollback, and 404 fallback.
+- [x] Request draining: old containers are stopped with a 10-second timeout before removal.
+- [x] Failed-auth rate limiting and audit log, with `hardvoxel admin audit`.
+- [x] Secrets CLI: set/list/rm over the local admin socket, 0600 files, and audit events.
+- [x] SELinux-safe secret mounts with private `:Z` relabeling.
 - [x] Podman and CLI integration smoke tests.
 
 ## v1 platform
 
 - [ ] Fresh-server installer verification with real DNS and TLS.
-- [ ] Request draining before old container removal.
 - [ ] Verify the route after activation.
 - [ ] Verify TLS issuance for the control plane and app hosts on a real domain.
 - [ ] Port-conflict detection for 80/443 before any change.
-- [ ] Normalize published ports to `127.0.0.1` unless the config sets a host IP.
-- [ ] Token rotation, expiry warnings, rate limiting, and audit log.
-- [ ] Admin volume deletion and audit views.
-- [ ] Secret store: `0600` project files, metadata in SQLite, no values in the spec or database.
-- [ ] `hardvoxel secret set/list/rm` over SSH admin; hidden prompt and stdin.
-- [ ] Audit secret set/rm by name; never log values.
+- [x] Published ports default to `127.0.0.1`; an explicit host address is kept.
+- [ ] Token rotation and expiry warnings.
+- [ ] Admin volume deletion.
 - [ ] Installer warns if full-disk encryption is not detected.
 - [ ] Remote `hardvoxel admin` over SSH verification.
 - [x] Deployment snapshots and rollback: a new current deployment from an older snapshot.
-- [ ] Deployment retention and pruning: 10 deployments / 30 days.
+- [x] Deployment retention and pruning: 10 deployments / 30 days.
 - [ ] Fresh-server installer verification.
 - [ ] Tests: unit, CLI config/auth/streaming, Caddy config rendering, auth scopes, expiry, revocation,
       secret permissions, missing secrets, env fallback, rotation, rollback creates a new deployment,

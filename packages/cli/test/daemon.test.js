@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -99,6 +99,7 @@ beforeEach(async () => {
   daemon = await createDaemon({
     statePath: join(dir, "state.db"),
     adminSocket: join(dir, "admin.sock"),
+    secretRoot: join(dir, "secrets"),
     apiHost: "127.0.0.1",
     apiPort: 0,
     deployer: fakeDeployer(),
@@ -202,6 +203,54 @@ describe("daemon skeleton", () => {
     expect(response.status).toBe(400);
   });
 
+  test("rate limits repeated invalid tokens", async () => {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const response = await apiRequest(daemon.apiPort(), "GET", "/v1/projects", {
+        token: "hv_0000000000000000_bad",
+      });
+      expect(response.status).toBe(401);
+    }
+
+    const blocked = await apiRequest(daemon.apiPort(), "GET", "/v1/projects", {
+      token: "hv_0000000000000000_bad",
+    });
+    expect(blocked.status).toBe(429);
+
+    const stillBlocked = await apiRequest(daemon.apiPort(), "GET", "/v1/projects", {
+      token: "hv_0000000000000000_bad",
+    });
+    expect(stillBlocked.status).toBe(429);
+
+    const audit = await unixRequest(daemon.adminSocket, "GET", "/v1/admin/audit");
+    expect(audit.status).toBe(200);
+    expect(audit.body.events.some((event) => event.action === "auth.failure")).toBe(true);
+    expect(
+      audit.body.events.filter((event) => event.action === "auth.rate_limited"),
+    ).toHaveLength(1);
+  });
+
+  test("records deployment and token audit events", async () => {
+    const token = await createToken();
+    await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
+      token,
+      body: spec,
+    });
+
+    const audit = await unixRequest(daemon.adminSocket, "GET", "/v1/admin/audit");
+    expect(audit.status).toBe(200);
+
+    expect(
+      audit.body.events.some(
+        (event) => event.action === "token.create" && event.actor === "local-admin",
+      ),
+    ).toBe(true);
+    expect(
+      audit.body.events.some(
+        (event) => event.action === "deployment.apply" && event.actor === "test",
+      ),
+    ).toBe(true);
+  });
+
   test("rejects an unknown token", async () => {
     const response = await apiRequest(daemon.apiPort(), "GET", "/v1/projects/my-app", {
       token: "hv_0000000000000000_nope",
@@ -302,6 +351,42 @@ describe("daemon skeleton", () => {
     expect(rolled.status).toBe(400);
   });
 
+  test("stores, lists, and removes secrets over the admin socket", async () => {
+    const saved = await unixRequest(
+      daemon.adminSocket,
+      "PUT",
+      "/v1/admin/secrets/my-app/db_password",
+      { value: "s3cret" },
+    );
+    expect(saved.status).toBe(200);
+
+    const path = join(dir, "secrets", "my-app", "db_password");
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(readFileSync(path, "utf8")).toBe("s3cret");
+
+    const listed = await unixRequest(
+      daemon.adminSocket,
+      "GET",
+      "/v1/admin/secrets/my-app",
+    );
+    expect(listed.status).toBe(200);
+    expect(listed.body.secrets.map((secret) => secret.name)).toEqual(["db_password"]);
+
+    const removed = await unixRequest(
+      daemon.adminSocket,
+      "DELETE",
+      "/v1/admin/secrets/my-app/db_password",
+    );
+    expect(removed.status).toBe(200);
+
+    const after = await unixRequest(
+      daemon.adminSocket,
+      "GET",
+      "/v1/admin/secrets/my-app",
+    );
+    expect(after.body.secrets).toEqual([]);
+  });
+
   test("keeps the applied spec across a restart", async () => {
     const token = await createToken();
     const applied = await apiRequest(daemon.apiPort(), "POST", "/v1/projects/my-app/apply", {
@@ -314,6 +399,7 @@ describe("daemon skeleton", () => {
     daemon = await createDaemon({
       statePath: join(dir, "state.db"),
       adminSocket: join(dir, "admin.sock"),
+      secretRoot: join(dir, "secrets"),
       apiHost: "127.0.0.1",
       apiPort: 0,
       deployer: fakeDeployer(),

@@ -9,6 +9,9 @@ Options:
   --state <path>          SQLite state file (default: /var/lib/hardvoxel/state.db)
   --api <host:port>       Loopback API for Caddy (default: 127.0.0.1:8787)
   --admin-socket <path>   Local admin socket (default: /run/hardvoxel/admin.sock)
+  --secret-root <path>    Secret files (default: /var/lib/hardvoxel/secrets)
+  --secret-run-root <path>
+                          Per-container secret copies (default: /var/lib/hardvoxel/run/secrets)
   --caddy-admin <url|unix//path>
                           Caddy admin API (default: disabled)
   -h, --help              Show this message
@@ -49,6 +52,8 @@ export function parseArgs(argv) {
     apiHost: "127.0.0.1",
     apiPort: 8787,
     adminSocket: "/run/hardvoxel/admin.sock",
+    secretRoot: "/var/lib/hardvoxel/secrets",
+    secretRunRoot: "/var/lib/hardvoxel/run/secrets",
     caddyAdminUrl: null,
     caddyAdminSocket: null,
     reconcileIntervalMs: 30_000,
@@ -76,6 +81,14 @@ export function parseArgs(argv) {
       options.adminSocket = needValue(argv, ++index, arg);
     } else if (arg.startsWith("--admin-socket=")) {
       options.adminSocket = arg.slice("--admin-socket=".length);
+    } else if (arg === "--secret-root") {
+      options.secretRoot = needValue(argv, ++index, arg);
+    } else if (arg.startsWith("--secret-root=")) {
+      options.secretRoot = arg.slice("--secret-root=".length);
+    } else if (arg === "--secret-run-root") {
+      options.secretRunRoot = needValue(argv, ++index, arg);
+    } else if (arg.startsWith("--secret-run-root=")) {
+      options.secretRunRoot = arg.slice("--secret-run-root=".length);
     } else if (arg === "--caddy-admin") {
       setCaddyAdmin(options, needValue(argv, ++index, arg));
     } else if (arg.startsWith("--caddy-admin=")) {
@@ -87,6 +100,8 @@ export function parseArgs(argv) {
 
   if (!options.statePath) throw new Error("--state cannot be empty");
   if (!options.adminSocket) throw new Error("--admin-socket cannot be empty");
+  if (!options.secretRoot) throw new Error("--secret-root cannot be empty");
+  if (!options.secretRunRoot) throw new Error("--secret-run-root cannot be empty");
   if (options.caddyAdminUrl === "") throw new Error("--caddy-admin cannot be empty");
   if (options.caddyAdminSocket === "") throw new Error("--caddy-admin cannot be empty");
 

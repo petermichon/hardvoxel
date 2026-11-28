@@ -6,7 +6,22 @@ import {
   createRuntime,
   networkAlias,
   networkName,
+  normalizePublish,
 } from "../src/daemon/runtime.js";
+
+describe("published ports", () => {
+  test("defaults host ports to loopback", () => {
+    expect(normalizePublish("8080:80")).toBe("127.0.0.1:8080:80");
+    expect(normalizePublish("8080:80/tcp")).toBe("127.0.0.1:8080:80/tcp");
+    expect(normalizePublish("80")).toBe("127.0.0.1::80");
+  });
+
+  test("keeps an explicit host address", () => {
+    expect(normalizePublish("127.0.0.1:8080:80")).toBe("127.0.0.1:8080:80");
+    expect(normalizePublish("0.0.0.0:8080:80")).toBe("0.0.0.0:8080:80");
+    expect(normalizePublish("[::1]:8080:80")).toBe("[::1]:8080:80");
+  });
+});
 
 describe("container naming", () => {
   test("uses a stable network and alias with a deployment suffix", () => {
@@ -61,8 +76,8 @@ describe("buildCreateArgs", () => {
       "0.5",
       "--memory",
       "256m",
-      "--mount",
-      "type=bind,source=/tmp/secret,target=/run/secrets/db_password,readonly",
+      "--volume",
+      "/tmp/secret:/run/secrets/db_password:ro,Z",
       "nginx:1.27-alpine",
     ]);
   });
@@ -92,6 +107,20 @@ describe("createRuntime", () => {
 
     await runtime.pull("nginx:1.27-alpine");
     expect(calls).toEqual([["pull", "nginx:1.27-alpine"]]);
+  });
+
+  test("stops a container with a drain timeout", async () => {
+    const calls = [];
+    const runtime = createRuntime({
+      command: "docker",
+      execFileImpl: fakeExec((args) => {
+        calls.push(args);
+        return { stdout: "" };
+      }),
+    });
+
+    await runtime.stop("id", { timeoutSeconds: 15 });
+    expect(calls).toEqual([["stop", "--time", "15", "id"]]);
   });
 
   test("creates a network when it does not exist", async () => {

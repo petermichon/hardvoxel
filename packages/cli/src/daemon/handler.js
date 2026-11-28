@@ -1,4 +1,5 @@
 import { createTokenRecord, hasScope, parseBearerToken, verifyToken } from "./auth.js";
+import { SecretError, createSecretStore } from "./secrets.js";
 import { validateConfig } from "../config.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -44,21 +45,95 @@ async function readJson(req) {
   }
 }
 
-function requireToken(req, state, scope) {
+function audit(state, event) {
+  try {
+    state.recordAudit(event);
+  } catch (error) {
+    console.error(`hardvoxel-daemon: could not write audit event: ${error.message}`);
+  }
+}
+
+function failAuth(state, limiter, address, detail) {
+  const blocked = limiter.fail(address);
+  audit(state, { action: "auth.failure", target: address, detail });
+  if (blocked) {
+    audit(state, {
+      action: "auth.rate_limited",
+      target: address,
+      detail: "too many failed authentication attempts",
+    });
+  }
+}
+
+function requireToken(req, state, scope, limiter) {
+  const address = clientAddress(req);
+  if (limiter.blocked(address)) {
+    throw new HttpError(429, "too many failed authentication attempts");
+  }
+
   const token = parseBearerToken(req.headers.authorization);
-  if (!token) throw new HttpError(401, "missing bearer token");
+  if (!token) {
+    failAuth(state, limiter, address, "missing token");
+    throw new HttpError(401, "missing bearer token");
+  }
 
   const record = state.findToken(token.id);
   if (!record || !verifyToken(record, token.secret)) {
+    failAuth(state, limiter, address, "invalid token");
     throw new HttpError(401, "invalid token");
   }
 
+  limiter.reset(address);
+
   if (scope && !hasScope(record, scope)) {
+    audit(state, {
+      actor: record.name,
+      action: "auth.denied",
+      target: address,
+      detail: `missing scope: ${scope}`,
+    });
     throw new HttpError(403, `token lacks the ${scope} scope`);
   }
 
   state.touchToken(record.id);
   return record;
+}
+
+function clientAddress(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.length > 0) {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.socket.remoteAddress || "unknown";
+}
+
+function createAuthLimiter({ maxFailures = 10, windowMs = 60_000 } = {}) {
+  const failures = new Map();
+
+  return {
+    blocked(key) {
+      const entry = failures.get(key);
+      if (!entry) return false;
+      if (Date.now() - entry.startedAt > windowMs) {
+        failures.delete(key);
+        return false;
+      }
+      return entry.count >= maxFailures;
+    },
+    fail(key) {
+      const now = Date.now();
+      const entry = failures.get(key);
+      if (!entry || now - entry.startedAt > windowMs) {
+        failures.set(key, { startedAt: now, count: 1 });
+        return maxFailures === 1;
+      }
+      entry.count += 1;
+      return entry.count === maxFailures;
+    },
+    reset(key) {
+      failures.delete(key);
+    },
+  };
 }
 
 function decodePart(value) {
@@ -69,7 +144,7 @@ function decodePart(value) {
   }
 }
 
-async function handleAdmin(req, res, parts, state) {
+async function handleAdmin(req, res, parts, state, secretStore) {
   if (req.method === "POST" && parts.join("/") === "v1/admin/tokens") {
     const body = await readJson(req);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -102,6 +177,12 @@ async function handleAdmin(req, res, parts, state) {
 
     const record = createTokenRecord({ name, scopes, expiresInDays });
     state.createToken(record);
+    audit(state, {
+      actor: "local-admin",
+      action: "token.create",
+      target: record.name,
+      detail: record.id,
+    });
 
     return sendJson(res, 201, {
       id: record.id,
@@ -127,13 +208,73 @@ async function handleAdmin(req, res, parts, state) {
     if (!/^[a-f0-9]{16}$/.test(id)) throw new HttpError(400, "invalid token id");
     if (!state.findToken(id)) throw new HttpError(404, "token not found");
     state.revokeToken(id);
+    audit(state, {
+      actor: "local-admin",
+      action: "token.revoke",
+      target: id,
+    });
     return sendJson(res, 200, { revoked: true });
+  }
+
+  if (req.method === "GET" && parts.join("/") === "v1/admin/audit") {
+    const url = new URL(req.url || "/", "http://localhost");
+    const limit = url.searchParams.get("limit") ?? 100;
+    return sendJson(res, 200, { events: state.listAudit(limit) });
+  }
+
+  if (
+    req.method === "GET" &&
+    parts.length === 4 &&
+    parts[0] === "v1" &&
+    parts[1] === "admin" &&
+    parts[2] === "secrets"
+  ) {
+    const project = decodePart(parts[3]);
+    return sendJson(res, 200, { secrets: secretStore.list(project) });
+  }
+
+  if (
+    req.method === "PUT" &&
+    parts.length === 5 &&
+    parts[0] === "v1" &&
+    parts[1] === "admin" &&
+    parts[2] === "secrets"
+  ) {
+    const project = decodePart(parts[3]);
+    const name = decodePart(parts[4]);
+    const body = await readJson(req);
+    if (!body || typeof body !== "object" || typeof body.value !== "string") {
+      throw new HttpError(400, "value is required");
+    }
+
+    const result = secretStore.set(project, name, body.value);
+    audit(state, { actor: "local-admin", action: "secret.set", target: `${project}/${name}` });
+    return sendJson(res, 200, { saved: true, name: result.name });
+  }
+
+  if (
+    req.method === "DELETE" &&
+    parts.length === 5 &&
+    parts[0] === "v1" &&
+    parts[1] === "admin" &&
+    parts[2] === "secrets"
+  ) {
+    const project = decodePart(parts[3]);
+    const name = decodePart(parts[4]);
+    secretStore.remove(project, name);
+    audit(state, {
+      actor: "local-admin",
+      action: "secret.remove",
+      target: `${project}/${name}`,
+    });
+    return sendJson(res, 200, { removed: true });
   }
 
   throw new HttpError(404, "not found");
 }
 
-async function handleApi(req, res, parts, state, deployer, runtime) {
+async function handleApi(req, res, parts, state, deployer, runtime, limiter) {
+  const auth = (scope) => requireToken(req, state, scope, limiter);
   if (
     req.method === "POST" &&
     parts.length === 4 &&
@@ -141,7 +282,7 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
     parts[1] === "projects" &&
     parts[3] === "apply"
   ) {
-    requireToken(req, state, "deploy");
+    const token = auth("deploy");
     const project = decodePart(parts[2]);
     const body = await readJson(req);
 
@@ -160,6 +301,12 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
     }
 
     const deployment = state.applyProject(project, spec);
+    audit(state, {
+      actor: token.name,
+      action: "deployment.apply",
+      target: project,
+      detail: deployment.id,
+    });
 
     if (!deployer) throw new HttpError(500, "deployer is not configured");
     Promise.resolve()
@@ -176,12 +323,12 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
   }
 
   if (req.method === "GET" && parts.length === 2 && parts[0] === "v1" && parts[1] === "projects") {
-    requireToken(req, state, "read");
+    auth("read");
     return sendJson(res, 200, { projects: state.listProjects() });
   }
 
   if (req.method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "projects") {
-    requireToken(req, state, "read");
+    auth("read");
     const project = decodePart(parts[2]);
     const record = state.getProject(project);
     if (!record) throw new HttpError(404, "project not found");
@@ -195,13 +342,13 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
     parts[1] === "projects" &&
     parts[3] === "deployments"
   ) {
-    requireToken(req, state, "read");
+    auth("read");
     const project = decodePart(parts[2]);
     return sendJson(res, 200, { deployments: state.listDeployments(project) });
   }
 
   if (req.method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "deployments") {
-    requireToken(req, state, "read");
+    auth("read");
     const id = decodePart(parts[2]);
     const deployment = state.getDeployment(id);
     if (!deployment) throw new HttpError(404, "deployment not found");
@@ -213,7 +360,7 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
     const project = decodePart(parts[2]);
 
     if (action === "rollback") {
-      requireToken(req, state, "deploy");
+      const token = auth("deploy");
       if (!state.getProject(project)) throw new HttpError(404, "project not found");
 
       const body = await readJson(req);
@@ -232,6 +379,12 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
       if (!deployer) throw new HttpError(500, "deployer is not configured");
 
       const deployment = state.createDeployment(project, target.spec);
+      audit(state, {
+        actor: token.name,
+        action: "deployment.rollback",
+        target: project,
+        detail: `${deployment.id} <- ${deploymentId}`,
+      });
       Promise.resolve()
         .then(() => deployer.deploy(project, target.spec, deployment.id))
         .catch((error) => {
@@ -248,19 +401,20 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
     }
 
     if (action === "stop") {
-      requireToken(req, state, "deploy");
+      const token = auth("deploy");
       if (!state.getProject(project)) throw new HttpError(404, "project not found");
       if (!deployer || typeof deployer.stop !== "function") {
         throw new HttpError(500, "deployer is not configured");
       }
 
       await deployer.stop(project);
+      audit(state, { actor: token.name, action: "project.stop", target: project });
       return sendJson(res, 200, { project, stopped: true });
     }
   }
 
   if (req.method === "DELETE" && parts.length === 3 && parts[0] === "v1" && parts[1] === "projects") {
-    requireToken(req, state, "deploy");
+    const token = auth("deploy");
     const project = decodePart(parts[2]);
     if (!state.getProject(project)) throw new HttpError(404, "project not found");
     if (!deployer || typeof deployer.down !== "function") {
@@ -268,6 +422,7 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
     }
 
     await deployer.down(project);
+    audit(state, { actor: token.name, action: "project.down", target: project });
     return sendJson(res, 200, { project, removed: true });
   }
 
@@ -278,7 +433,7 @@ async function handleApi(req, res, parts, state, deployer, runtime) {
     parts[1] === "projects" &&
     parts[3] === "logs"
   ) {
-    requireToken(req, state, "read");
+    auth("read");
     const project = decodePart(parts[2]);
     const url = new URL(req.url || "/", "http://localhost");
     const service = url.searchParams.get("service");
@@ -377,7 +532,17 @@ function streamLogs(res, runtime, id, options) {
   });
 }
 
-export function createHandler({ state, version, admin = false, deployer, runtime }) {
+export function createHandler({
+  state,
+  version,
+  admin = false,
+  deployer,
+  runtime,
+  secretRoot = "/var/lib/hardvoxel/secrets",
+}) {
+  const limiter = createAuthLimiter();
+  const secretStore = createSecretStore(secretRoot);
+
   return async function handler(req, res) {
     try {
       const url = new URL(req.url || "/", "http://localhost");
@@ -392,12 +557,16 @@ export function createHandler({ state, version, admin = false, deployer, runtime
         return sendJson(res, 200, { status: "ok", version });
       }
 
-      if (admin) return await handleAdmin(req, res, parts, state);
-      return await handleApi(req, res, parts, state, deployer, runtime);
+      if (admin) return await handleAdmin(req, res, parts, state, secretStore);
+      return await handleApi(req, res, parts, state, deployer, runtime, limiter);
     } catch (error) {
       if (error instanceof HttpError) {
         const headers = error.status === 401 ? { "www-authenticate": "Bearer" } : {};
         return sendJson(res, error.status, { error: error.message }, headers);
+      }
+
+      if (error instanceof SecretError) {
+        return sendJson(res, error.status, { error: error.message });
       }
 
       console.error("hardvoxel-daemon:", error);

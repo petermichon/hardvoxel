@@ -47,6 +47,7 @@ export async function createDaemon(options = {}) {
   const apiPort = options.apiPort ?? 8787;
   const adminSocket = options.adminSocket ?? "/run/hardvoxel/admin.sock";
   const reconcileIntervalMs = options.reconcileIntervalMs ?? 0;
+  const secretRoot = options.secretRoot ?? "/var/lib/hardvoxel/secrets";
   const version = options.version ?? VERSION;
 
   const state = new StateStore(statePath);
@@ -66,14 +67,18 @@ export async function createDaemon(options = {}) {
       state,
       runtime,
       ingress,
-      secretRoot: options.secretRoot,
+      secretRoot,
       secretRunRoot: options.secretRunRoot,
       healthCheck: options.healthCheck,
       logger: options.logger,
     });
 
-  const apiServer = createServer(createHandler({ state, version, admin: false, deployer, runtime }));
-  const adminServer = createServer(createHandler({ state, version, admin: true, deployer, runtime }));
+  const apiServer = createServer(
+    createHandler({ state, version, admin: false, deployer, runtime, secretRoot }),
+  );
+  const adminServer = createServer(
+    createHandler({ state, version, admin: true, deployer, runtime, secretRoot }),
+  );
 
   let closed = false;
   let reconcileTimer = null;

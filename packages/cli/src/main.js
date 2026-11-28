@@ -35,6 +35,10 @@ Usage:
   hardvoxel admin token create --name <name> [--scopes deploy,read]
   hardvoxel admin token list
   hardvoxel admin token revoke <id>
+  hardvoxel admin audit [--limit 100]
+  hardvoxel secret set <name> [--project <name>]
+  hardvoxel secret list [--project <name>]
+  hardvoxel secret rm <name> [--project <name>]
   hardvoxel --local up|down|status|logs
   hardvoxel help
   hardvoxel version
@@ -69,6 +73,14 @@ function parseExpiry(value) {
   return days;
 }
 
+function parseLimit(value) {
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+    throw new Error("--limit must be an integer between 1 and 1000");
+  }
+  return limit;
+}
+
 export function parseArgs(argv) {
   const flags = {
     config: "hardvoxel.json",
@@ -81,6 +93,7 @@ export function parseArgs(argv) {
     name: null,
     scopes: "deploy,read",
     expiresInDays: 90,
+    limit: 100,
     tokenStdin: false,
     adminSocket: DEFAULT_ADMIN_SOCKET,
     help: false,
@@ -111,6 +124,8 @@ export function parseArgs(argv) {
     else if (arg.startsWith("--scopes=")) flags.scopes = arg.slice("--scopes=".length);
     else if (arg === "--expires-in-days") flags.expiresInDays = parseExpiry(needValue(argv, ++index, arg));
     else if (arg.startsWith("--expires-in-days=")) flags.expiresInDays = parseExpiry(arg.slice("--expires-in-days=".length));
+    else if (arg === "--limit") flags.limit = parseLimit(needValue(argv, ++index, arg));
+    else if (arg.startsWith("--limit=")) flags.limit = parseLimit(arg.slice("--limit=".length));
     else if (arg === "--token-stdin") flags.tokenStdin = true;
     else if (arg === "--admin-socket") flags.adminSocket = needValue(argv, ++index, arg);
     else if (arg.startsWith("--admin-socket=")) flags.adminSocket = arg.slice("--admin-socket=".length);
@@ -347,18 +362,116 @@ async function logs(service, flags) {
   await pipeline(Readable.fromWeb(response.body), process.stdout);
 }
 
-async function admin(args, flags) {
-  const [section, action, ...rest] = args;
-  if (section !== "token" || !["create", "list", "revoke"].includes(action)) {
-    throw new Error("usage: hardvoxel admin token create|list|revoke");
+async function secret(args, flags) {
+  const [action, name] = args;
+  if (!["set", "list", "rm"].includes(action)) {
+    throw new Error("usage: hardvoxel secret set|list|rm");
+  }
+  if (!existsSync(flags.adminSocket)) {
+    throw new Error(
+      `secret commands run on the server; local admin socket not found at ${flags.adminSocket}`,
+    );
   }
 
+  const project = loadProject(flags, null);
+  const base = `/v1/admin/secrets/${encodeURIComponent(project)}`;
+
+  if (action === "set") {
+    if (!name) throw new Error("usage: hardvoxel secret set <name>");
+    const value = await promptHidden(`Secret ${name}: `, { trim: false });
+    if (!value) throw new Error("secret value is required");
+
+    const result = await adminRequest(
+      flags.adminSocket,
+      "PUT",
+      `${base}/${encodeURIComponent(name)}`,
+      { value },
+    );
+    if (flags.json) console.log(JSON.stringify(result, null, 2));
+    else console.log(`Saved ${name} for ${project}`);
+    return;
+  }
+
+  if (action === "list") {
+    const result = await adminRequest(flags.adminSocket, "GET", base);
+    if (flags.json) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    if (result.secrets.length === 0) {
+      console.log(`no secrets for ${project}`);
+      return;
+    }
+    console.log("NAME                 UPDATED");
+    for (const secret of result.secrets) {
+      console.log(`${secret.name.padEnd(20)} ${secret.updated_at}`);
+    }
+    return;
+  }
+
+  if (!name) throw new Error("usage: hardvoxel secret rm <name>");
+  const result = await adminRequest(
+    flags.adminSocket,
+    "DELETE",
+    `${base}/${encodeURIComponent(name)}`,
+  );
+  if (flags.json) console.log(JSON.stringify(result, null, 2));
+  else console.log(`Removed ${name} from ${project}`);
+}
+
+async function admin(args, flags) {
+  const [section, action, ...rest] = args;
   const config = readCliConfig();
   const configured = flags.server
     ? config.servers[flags.server]
     : config.servers[config.default];
   const ssh = flags.ssh ?? configured?.ssh ?? process.env.HARDVOXEL_SSH ?? null;
   const hasLocalSocket = existsSync(flags.adminSocket);
+
+  if (section === "audit") {
+    if (ssh && !hasLocalSocket) {
+      const remote = ["admin", "audit", "--limit", String(flags.limit)];
+      if (flags.json) remote.push("--json");
+
+      const result = spawnSync("ssh", [ssh, "hardvoxel", ...remote], {
+        stdio: "inherit",
+      });
+      if (result.error) throw new Error(`could not run ssh: ${result.error.message}`);
+      if (result.status !== 0) {
+        throw new Error(`remote admin command failed with exit code ${result.status}`);
+      }
+      return;
+    }
+
+    if (!hasLocalSocket) {
+      throw new Error(
+        `admin commands need the local admin socket at ${flags.adminSocket} or --ssh <target>`,
+      );
+    }
+
+    const result = await adminRequest(
+      flags.adminSocket,
+      "GET",
+      `/v1/admin/audit?limit=${flags.limit}`,
+    );
+
+    if (flags.json) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+
+    console.log("CREATED                     ACTOR         ACTION                 TARGET");
+    for (const event of result.events) {
+      console.log(
+        `${event.created_at}  ${(event.actor ?? "-").padEnd(12)} ${event.action.padEnd(22)} ${event.target ?? "-"}`,
+      );
+    }
+    return;
+  }
+
+  if (section !== "token" || !["create", "list", "revoke"].includes(action)) {
+    throw new Error("usage: hardvoxel admin token create|list|revoke|audit");
+  }
 
   if (ssh && !hasLocalSocket) {
     const remote = ["admin", "token", action];
@@ -564,6 +677,9 @@ export async function main(argv) {
       return;
     case "admin":
       await admin(rest, flags);
+      return;
+    case "secret":
+      await secret(rest, flags);
       return;
     case "server":
       serverCommand(rest, flags);

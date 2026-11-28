@@ -137,6 +137,7 @@ describe("deployer", () => {
       "create",
       "start",
       "inspect",
+      "stop",
       "remove",
     ]);
     expect(runtime.events.at(-1)).toEqual(["remove", "old-id"]);
@@ -290,6 +291,7 @@ describe("deployer", () => {
     state.applyProject("my-app", spec);
     await deployer.down("my-app");
 
+    expect(runtime.events).toContainEqual(["stop", "old-id"]);
     expect(runtime.events).toContainEqual(["remove", "old-id"]);
     expect(runtime.events).toContainEqual(["removeNetwork", "my-app"]);
     expect(state.getProject("my-app").stopped_at).toBeString();

@@ -41,6 +41,18 @@ CREATE TABLE IF NOT EXISTS tokens (
   expires_at TEXT,
   revoked_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  actor TEXT,
+  action TEXT NOT NULL,
+  target TEXT,
+  detail TEXT
+);
+
+CREATE INDEX IF NOT EXISTS audit_created
+  ON audit(created_at DESC);
 `;
 
 function hashSpec(spec) {
@@ -209,6 +221,37 @@ export class StateStore {
       .run(JSON.stringify(digests), id);
   }
 
+  pruneDeployments(project, { keep = 10, maxAgeDays = 30, now = Date.now() } = {}) {
+    const rows = this.db
+      .prepare(
+        `SELECT id, created_at FROM deployments
+         WHERE project = ? ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all(project);
+
+    if (rows.length <= keep) return 0;
+
+    const cutoff = new Date(now - maxAgeDays * 86_400_000).toISOString();
+    const stale = rows.slice(Math.max(0, keep)).filter((row) => row.created_at < cutoff);
+    if (stale.length === 0) return 0;
+
+    const remove = this.db.prepare(
+      `DELETE FROM deployments
+       WHERE id = ? AND status IN ('succeeded', 'failed')`,
+    );
+
+    let removed = 0;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const row of stale) removed += remove.run(row.id).changes;
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    return removed;
+  }
+
   markInterruptedDeployments() {
     const now = new Date().toISOString();
     this.db
@@ -269,5 +312,24 @@ export class StateStore {
     this.db
       .prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
       .run(new Date().toISOString(), id);
+  }
+
+  recordAudit({ actor = null, action, target = null, detail = null }) {
+    this.db
+      .prepare(
+        `INSERT INTO audit (created_at, actor, action, target, detail)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(new Date().toISOString(), actor, action, target, detail);
+  }
+
+  listAudit(limit = 100) {
+    const count = Math.max(1, Math.min(Number(limit) || 100, 1000));
+    return this.db
+      .prepare(
+        `SELECT id, created_at, actor, action, target, detail
+         FROM audit ORDER BY id DESC LIMIT ?`,
+      )
+      .all(count);
   }
 }

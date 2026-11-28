@@ -22,6 +22,21 @@ export function containerName(project, service, deploymentId) {
   return `hv-${project}-${service}-${short}`;
 }
 
+export function normalizePublish(publish) {
+  const protocolIndex = publish.lastIndexOf("/");
+  const hasProtocol = protocolIndex !== -1;
+  const spec = hasProtocol ? publish.slice(0, protocolIndex) : publish;
+  const protocol = hasProtocol ? publish.slice(protocolIndex) : "";
+
+  // Explicit host addresses, including bracketed IPv6, are left alone.
+  if (spec.startsWith("[")) return publish;
+
+  const parts = spec.split(":");
+  if (parts.length === 1) return `127.0.0.1::${spec}${protocol}`;
+  if (parts.length === 2) return `127.0.0.1:${spec}${protocol}`;
+  return publish;
+}
+
 export function buildCreateArgs(container) {
   const {
     name,
@@ -55,15 +70,13 @@ export function buildCreateArgs(container) {
     args.push("--env", `${key}=${value}`);
   }
   for (const volume of volumes) args.push("--volume", volume);
-  for (const port of ports) args.push("--publish", port);
+  for (const port of ports) args.push("--publish", normalizePublish(port));
 
   if (resources?.cpus !== undefined) args.push("--cpus", String(resources.cpus));
   if (resources?.memory !== undefined) args.push("--memory", resources.memory);
 
   for (const mount of mounts) {
-    const options = ["type=bind", `source=${mount.source}`, `target=${mount.target}`];
-    if (mount.readOnly !== false) options.push("readonly");
-    args.push("--mount", options.join(","));
+    args.push("--volume", `${mount.source}:${mount.target}:ro,Z`);
   }
 
   args.push(image);
@@ -150,9 +163,9 @@ export function createRuntime(options = {}) {
     await run(["start", id]);
   }
 
-  async function stop(id) {
+  async function stop(id, { timeoutSeconds = 10 } = {}) {
     try {
-      await run(["stop", id]);
+      await run(["stop", "--time", String(timeoutSeconds), id]);
     } catch (error) {
       if (!(error instanceof RuntimeError) || error.code !== "not_found") throw error;
     }

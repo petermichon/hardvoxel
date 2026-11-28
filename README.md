@@ -115,6 +115,8 @@ node packages/cli/bin/hardvoxel.js login https://deploy.example.com
 node packages/cli/bin/hardvoxel.js up
 node packages/cli/bin/hardvoxel.js status
 node packages/cli/bin/hardvoxel.js logs web
+node packages/cli/bin/hardvoxel.js secret set db_password
+node packages/cli/bin/hardvoxel.js secret list
 node packages/cli/bin/hardvoxel.js rollback <deployment-id>
 node packages/cli/bin/hardvoxel.js down
 ```
