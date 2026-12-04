@@ -105,4 +105,4 @@
 
 ## GitHub rename
 
-- [ ] Decide the new module path first (vanity `go.<domain>/hardvoxel` or the new owner), then rewrite `go.mod:1`, the 52 imports across 18 `.go` files, the `Makefile:3` ldflag, `install.sh:365` (release base URL), `package.json:8`, `README.md:30` and the landing/about CTAs; update both the `origin` and `commercial` remotes.
+- [ ] Decide the new module path first (vanity `go.<domain>/hardvoxel` or the new owner), then rewrite `go.mod:1`, the 52 imports across 18 `.go` files, the `Makefile:3` ldflag, `install.sh:365` (release base URL), `README.md:30` and the `repository` field in `package.json` and `web/package.json`; update both the `origin` and `commercial` remotes.
