@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petermichon/hardvoxel/internal/config"
-	"github.com/petermichon/hardvoxel/internal/version"
+	"github.com/pxmr/hardvoxel/internal/config"
+	"github.com/pxmr/hardvoxel/internal/version"
 )
 
 // Run executes the CLI with the host process dependencies.

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petermichon/hardvoxel/internal/command"
-	"github.com/petermichon/hardvoxel/internal/config"
+	"github.com/pxmr/hardvoxel/internal/command"
+	"github.com/pxmr/hardvoxel/internal/config"
 )
 
 func adminCommand(ctx context.Context, args []string, flags Flags, out io.Writer, sshRunner command.SSHRunner) error {

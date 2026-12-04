@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/petermichon/hardvoxel/internal/cli"
+	"github.com/pxmr/hardvoxel/internal/cli"
 )
 
 func main() {

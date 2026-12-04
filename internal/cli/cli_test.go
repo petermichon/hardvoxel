@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/petermichon/hardvoxel/internal/command"
+	"github.com/pxmr/hardvoxel/internal/command"
 )
 
 func TestParseArgs(t *testing.T) {

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petermichon/hardvoxel/internal/config"
-	"github.com/petermichon/hardvoxel/internal/ingress"
-	"github.com/petermichon/hardvoxel/internal/runtime"
+	"github.com/pxmr/hardvoxel/internal/config"
+	"github.com/pxmr/hardvoxel/internal/ingress"
+	"github.com/pxmr/hardvoxel/internal/runtime"
 )
 
 // Project is the routing view of a project.

@@ -4,7 +4,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/petermichon/hardvoxel.git"
+    "url": "git+https://github.com/pxmr/hardvoxel.git"
   },
   "sideEffects": false,
   "type": "module",

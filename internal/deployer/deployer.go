@@ -15,11 +15,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/petermichon/hardvoxel/internal/config"
-	"github.com/petermichon/hardvoxel/internal/decision"
-	"github.com/petermichon/hardvoxel/internal/ingress"
-	"github.com/petermichon/hardvoxel/internal/runtime"
-	"github.com/petermichon/hardvoxel/internal/state"
+	"github.com/pxmr/hardvoxel/internal/config"
+	"github.com/pxmr/hardvoxel/internal/decision"
+	"github.com/pxmr/hardvoxel/internal/ingress"
+	"github.com/pxmr/hardvoxel/internal/runtime"
+	"github.com/pxmr/hardvoxel/internal/state"
 )
 
 // Error is a deploy failure.

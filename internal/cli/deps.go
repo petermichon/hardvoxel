@@ -1,6 +1,6 @@
 package cli
 
-import "github.com/petermichon/hardvoxel/internal/command"
+import "github.com/pxmr/hardvoxel/internal/command"
 
 // Dependencies are the process boundaries used by the CLI.
 type Dependencies struct {

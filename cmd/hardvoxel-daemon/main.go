@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/petermichon/hardvoxel/internal/daemon"
-	"github.com/petermichon/hardvoxel/internal/version"
+	"github.com/pxmr/hardvoxel/internal/daemon"
+	"github.com/pxmr/hardvoxel/internal/version"
 )
 
 func main() {

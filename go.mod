@@ -1,4 +1,4 @@
-module github.com/petermichon/hardvoxel
+module github.com/pxmr/hardvoxel
 
 go 1.26.0
 

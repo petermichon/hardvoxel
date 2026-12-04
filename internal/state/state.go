@@ -15,9 +15,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/petermichon/hardvoxel/internal/auth"
-	"github.com/petermichon/hardvoxel/internal/config"
-	"github.com/petermichon/hardvoxel/internal/decision"
+	"github.com/pxmr/hardvoxel/internal/auth"
+	"github.com/pxmr/hardvoxel/internal/config"
+	"github.com/pxmr/hardvoxel/internal/decision"
 )
 
 const schemaVersion = 3

@@ -27,7 +27,7 @@ Podman works for local development: `HARDVOXEL_DOCKER=podman ./dist/hardvoxel --
 ## Build
 
 ```bash
-git clone https://github.com/petermichon/hardvoxel.git
+git clone https://github.com/pxmr/hardvoxel.git
 cd hardvoxel
 make build
 ```
@@ -66,7 +66,7 @@ Open <http://localhost:8080>.
 On a fresh Linux server with rootful Docker or Podman:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+curl -fsSL https://raw.githubusercontent.com/pxmr/hardvoxel/main/install.sh |
   sudo env HARDVOXEL_VERSION=0.1.0 bash -s -- --control-host deploy.example.com
 ```
 
@@ -91,7 +91,7 @@ skip the download.
 To upgrade an existing install, rerun the installer with `--upgrade`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+curl -fsSL https://raw.githubusercontent.com/pxmr/hardvoxel/main/install.sh |
   sudo env HARDVOXEL_VERSION=0.2.0 bash -s -- --upgrade
 ```
 

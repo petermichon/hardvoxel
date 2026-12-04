@@ -362,7 +362,7 @@ fetch_release() {
   RELEASE_VERSION="${HARDVOXEL_VERSION#v}"
 
   local archive="${TMP}/hardvoxel.tar.gz"
-  local release_base="${HARDVOXEL_RELEASE_URL:-https://github.com/petermichon/hardvoxel/releases/download}"
+  local release_base="${HARDVOXEL_RELEASE_URL:-https://github.com/pxmr/hardvoxel/releases/download}"
   log "Downloading Hardvoxel ${HARDVOXEL_VERSION}"
   download "${release_base}/v${RELEASE_VERSION}/hardvoxel_${RELEASE_VERSION}_linux_${CADDY_ARCH}.tar.gz" "$archive"
   if [[ -n "${HARDVOXEL_SHA256:-}" ]]; then

@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petermichon/hardvoxel/internal/config"
-	"github.com/petermichon/hardvoxel/internal/ingress"
-	"github.com/petermichon/hardvoxel/internal/runtime"
+	"github.com/pxmr/hardvoxel/internal/config"
+	"github.com/pxmr/hardvoxel/internal/ingress"
+	"github.com/pxmr/hardvoxel/internal/runtime"
 )
 
 func strPtr(value string) *string { return &value }

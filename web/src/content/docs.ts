@@ -20,7 +20,7 @@ The installer installs pinned Hardvoxel and Caddy releases, verifies their check
 Point the control-plane hostname at the server, then run:
 
 ~~~sh
-curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+curl -fsSL https://raw.githubusercontent.com/pxmr/hardvoxel/main/install.sh |
   sudo env HARDVOXEL_VERSION=0.1.0 bash -s -- --control-host deploy.example.com
 ~~~
 
@@ -122,7 +122,7 @@ Existing containers keep their copy until they are redeployed. V1 has no secret 
 Rerun the installer with a pinned ref. It installs a new versioned release, backs up SQLite, switches the current release, and restarts only the daemon. Caddy and the application containers keep serving traffic.
 
 ~~~sh
-curl -fsSL https://raw.githubusercontent.com/petermichon/hardvoxel/main/install.sh |
+curl -fsSL https://raw.githubusercontent.com/pxmr/hardvoxel/main/install.sh |
   sudo env HARDVOXEL_VERSION=0.2.0 bash -s -- --upgrade
 ~~~
 

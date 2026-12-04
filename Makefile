@@ -1,6 +1,6 @@
 VERSION ?= 0.1.0
 GO ?= go
-LDFLAGS := -s -w -X github.com/petermichon/hardvoxel/internal/version.Version=$(VERSION)
+LDFLAGS := -s -w -X github.com/pxmr/hardvoxel/internal/version.Version=$(VERSION)
 
 .PHONY: build test vet e2e sandbox registry ssh-admin release clean
 

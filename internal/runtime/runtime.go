@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petermichon/hardvoxel/internal/command"
+	"github.com/pxmr/hardvoxel/internal/command"
 )
 
 var (

@@ -102,7 +102,3 @@
 - [ ] Ads, affiliate links, or paid plans.
 - [ ] i18n until there is demand.
 - [ ] Hosted `*.hardvoxel.app` DNS/TLS service. Separate project; not a v1 dependency.
-
-## GitHub rename
-
-- [ ] Decide the new module path first (vanity `go.<domain>/hardvoxel` or the new owner), then rewrite `go.mod:1`, the 52 imports across 18 `.go` files, the `Makefile:3` ldflag, `install.sh:365` (release base URL), `README.md:30` and the `repository` field in `package.json` and `web/package.json`; update both the `origin` and `commercial` remotes.

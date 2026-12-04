@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/petermichon/hardvoxel/internal/command"
-	"github.com/petermichon/hardvoxel/internal/config"
+	"github.com/pxmr/hardvoxel/internal/command"
+	"github.com/pxmr/hardvoxel/internal/config"
 )
 
 func runLocal(ctx context.Context, name string, args []string, flags Flags, out, errOut io.Writer, runner command.Runner) error {

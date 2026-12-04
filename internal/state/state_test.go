@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petermichon/hardvoxel/internal/auth"
-	"github.com/petermichon/hardvoxel/internal/config"
+	"github.com/pxmr/hardvoxel/internal/auth"
+	"github.com/pxmr/hardvoxel/internal/config"
 )
 
 func testSpec() config.Config {

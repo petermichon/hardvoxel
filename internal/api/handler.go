@@ -17,13 +17,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/petermichon/hardvoxel/internal/auth"
-	"github.com/petermichon/hardvoxel/internal/config"
-	"github.com/petermichon/hardvoxel/internal/decision"
-	"github.com/petermichon/hardvoxel/internal/deployer"
-	"github.com/petermichon/hardvoxel/internal/runtime"
-	"github.com/petermichon/hardvoxel/internal/secrets"
-	"github.com/petermichon/hardvoxel/internal/state"
+	"github.com/pxmr/hardvoxel/internal/auth"
+	"github.com/pxmr/hardvoxel/internal/config"
+	"github.com/pxmr/hardvoxel/internal/decision"
+	"github.com/pxmr/hardvoxel/internal/deployer"
+	"github.com/pxmr/hardvoxel/internal/runtime"
+	"github.com/pxmr/hardvoxel/internal/secrets"
+	"github.com/pxmr/hardvoxel/internal/state"
 )
 
 const maxBodyBytes = 1024 * 1024
