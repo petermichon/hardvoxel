@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Github } from "lucide-react";
 
+import { REPO_URL } from "@/lib/repo";
+
 export function CTA() {
   return (
     <section className="studio-light relative overflow-hidden border-b border-border">
@@ -13,12 +15,7 @@ export function CTA() {
             Read the docs
             <ArrowRight size={16} strokeWidth={1.5} />
           </Link>
-          <a
-            href="https://github.com/petermichon/hardvoxel"
-            className="btn btn-secondary btn-md"
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a href={REPO_URL} className="btn btn-secondary btn-md" target="_blank" rel="noreferrer">
             <Github size={16} strokeWidth={1.5} />
             View source
           </a>

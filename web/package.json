@@ -2,6 +2,10 @@
   "name": "@hardvoxel/web",
   "private": true,
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/petermichon/hardvoxel.git"
+  },
   "sideEffects": false,
   "type": "module",
   "scripts": {

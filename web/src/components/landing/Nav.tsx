@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { exploreNav, mobileNavOrder, navSections } from "@/content/navigation";
+import { REPO_URL } from "@/lib/repo";
 import { Logo } from "./Logo";
 
 const navLinkClass =
@@ -83,7 +84,7 @@ export function Nav() {
           </Link>
 
           <a
-            href="https://github.com/petermichon/hardvoxel"
+            href={REPO_URL}
             className={`${navLinkClass} inline-flex items-center gap-1.5`}
             target="_blank"
             rel="noreferrer"

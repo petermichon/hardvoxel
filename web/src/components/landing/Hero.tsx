@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, Github } from "lucide-react";
 
 import { LogoMark } from "@/components/landing/LogoMark";
+import { REPO_URL } from "@/lib/repo";
 
 export function Hero() {
   return (
@@ -25,7 +26,7 @@ export function Hero() {
               <ArrowRight size={16} strokeWidth={1.5} />
             </Link>
             <a
-              href="https://github.com/petermichon/hardvoxel"
+              href={REPO_URL}
               className="btn btn-secondary btn-md"
               target="_blank"
               rel="noreferrer"

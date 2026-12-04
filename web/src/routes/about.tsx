@@ -4,6 +4,7 @@ import { ArrowRight, Boxes, Code2, Container, Globe, Minus, Plus } from "lucide-
 import { CTA } from "@/components/landing/CTA";
 import { PageShell } from "@/components/landing/PageShell";
 import { project } from "@/content/project";
+import { REPO_URL } from "@/lib/repo";
 import { pageHead } from "@/lib/seo";
 
 const aboutFaq = [
@@ -77,7 +78,7 @@ function AboutPage() {
               <ArrowRight size={16} strokeWidth={1.5} />
             </a>
             <a
-              href="https://github.com/petermichon/hardvoxel"
+              href={REPO_URL}
               className="btn btn-secondary btn-md"
               target="_blank"
               rel="noreferrer"
